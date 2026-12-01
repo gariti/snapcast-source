@@ -34,7 +34,8 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * The phone side of the "slink" control channel — ONE length-prefixed CBOR TCP
  * connection to the desktop's phone-link daemon (port 4906) that replaces the
- * legacy control-plane UDP zoo (4902 beacon / 4903 now-playing / 4904 commands).
+ * legacy control-plane UDP zoo (4902 beacon / 4903 now-playing, both gone since
+ * 1.2.0; 4904 commands).
  *
  * Framing: 4-byte big-endian length + definite-length CBOR map with text
  * keys; the "t" key is the message type. The cap is 4096 until a proto-2
