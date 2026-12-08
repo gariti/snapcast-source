@@ -37,7 +37,11 @@ class ConverseTile : TileService() {
     override fun onClick() {
         super.onClick()
         if (Conversation.gate.value != ConvProtocol.Gate.Ready) return
-        Conversation.toggle(this)
+        // From the lock screen this would prompt an agent with tools on the
+        // desktop for whoever holds the phone: unlock first (TileGuard).
+        runUnlocked {
+            if (Conversation.gate.value == ConvProtocol.Gate.Ready) Conversation.toggle(this)
+        }
     }
 
     private fun render(gate: ConvProtocol.Gate, active: Boolean, state: ConvProtocol.State) {
@@ -51,7 +55,12 @@ class ConverseTile : TileService() {
         tile.subtitle = when (gate) {
             ConvProtocol.Gate.NotLinked -> getString(R.string.not_linked)
             ConvProtocol.Gate.DesktopTooOld -> getString(R.string.conv_desktop_too_old)
-            ConvProtocol.Gate.Ready -> if (active) getString(R.string.conv_tile_listening) else convStateText(this, state)
+            ConvProtocol.Gate.Ready -> when {
+                active -> getString(R.string.conv_tile_listening)
+                // Locked: the state's name only (no transcript, no error text).
+                isLocked -> convStateText(this, TileGuard.redact(state))
+                else -> convStateText(this, state)
+            }
         }
         tile.updateTile()
     }
