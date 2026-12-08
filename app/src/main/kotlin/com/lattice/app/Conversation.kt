@@ -1,0 +1,376 @@
+package com.lattice.app
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.net.wifi.WifiManager
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import java.util.concurrent.LinkedBlockingQueue
+
+/**
+ * Conversation mode, the phone side: push-to-talk into the focused Agent
+ * Session on the desktop, and the desktop's spoken reply played here.
+ *
+ * The take is [ConversationService] (a microphone foreground service, the
+ * built-in mic so a Bluetooth headset stays on A2DP); the reply is [Player]
+ * (an AudioTrack fed from a queue on its own thread, so the link's reader
+ * never waits on the speaker). The wire logic is [ConvProtocol].
+ *
+ * Every conv / dicta frame goes through ONE ordered sender, so `hush` always
+ * reaches the desktop before the `start` that follows it, and `start` before
+ * the first audio.
+ */
+object Conversation {
+    private const val TAG = "Conversation"
+    /** How long the low-latency Wi-Fi lock outlives an idle / error state. */
+    private const val WIFI_GRACE_MS = 5_000L
+
+    // The APPLICATION context (attach takes applicationContext): no Activity leaks.
+    @SuppressLint("StaticFieldLeak")
+    private var app: Context? = null
+    private var client: ControlChannelClient? = null
+    private var jobs: List<Job> = emptyList()
+    private var outbox: Channel<Map<String, Any?>>? = null
+    private val utterances = ConvProtocol.Utterances()
+    private var player: Player? = null
+
+    private val _gate = MutableStateFlow(ConvProtocol.Gate.NotLinked)
+    /** Whether the control may be shown and the tile may be active. */
+    val gate: StateFlow<ConvProtocol.Gate> = _gate.asStateFlow()
+
+    private val _state = MutableStateFlow<ConvProtocol.State>(ConvProtocol.State.Idle)
+    /** What the desktop last said the conversation is doing. */
+    val state: StateFlow<ConvProtocol.State> = _state.asStateFlow()
+
+    private val _speaking = MutableStateFlow(false)
+    /** True while a reply is coming out of this phone's speaker. */
+    val speaking: StateFlow<Boolean> = _speaking.asStateFlow()
+
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var wifiRelease: Job? = null
+    private var scope: CoroutineScope? = null
+
+    fun attach(context: Context, c: ControlChannelClient, s: CoroutineScope) {
+        detach()
+        val ctx = context.applicationContext
+        app = ctx
+        client = c
+        scope = s
+        player = Player(ctx).also { it.start() }
+        val box = Channel<Map<String, Any?>>(Channel.UNLIMITED)
+        outbox = box
+        jobs = listOf(
+            s.launch(Dispatchers.IO) { for (m in box) c.send(m) },
+            s.launch(Dispatchers.Default) {
+                combine(c.state, c.bridgeUp) { st, up ->
+                    val conn = st as? ControlChannelClient.LinkState.Connected
+                    ConvProtocol.gate(conn != null, conn?.proto ?: 0L, up, conn?.caps ?: emptySet())
+                }.collect { g ->
+                    val was = _gate.value
+                    _gate.value = g
+                    if (g != ConvProtocol.Gate.Ready && was == ConvProtocol.Gate.Ready) {
+                        Log.i(TAG, "link gone ($g): ending the conversation here")
+                        endLocally()
+                    }
+                }
+            },
+            s.launch(Dispatchers.Default) {
+                c.messages.collect { msg ->
+                    val t = msg["t"]
+                    if (t != "conv" && t != "say" && t != "saya") return@collect
+                    for (e in synchronized(utterances) { utterances.handle(msg) }) on(e)
+                }
+            },
+        )
+    }
+
+    fun detach() {
+        jobs.forEach { it.cancel() }
+        jobs = emptyList()
+        outbox?.close()
+        outbox = null
+        endLocally()
+        player?.quit()
+        player = null
+        client = null
+        _gate.value = ConvProtocol.Gate.NotLinked
+    }
+
+    private fun on(e: ConvProtocol.Event) {
+        when (e) {
+            is ConvProtocol.Event.StateChanged -> {
+                _state.value = e.state
+                if (e.state is ConvProtocol.State.Idle || e.state is ConvProtocol.State.Error) scheduleWifiRelease()
+                else cancelWifiRelease()
+            }
+            is ConvProtocol.Event.Begin -> player?.begin(e.id)
+            is ConvProtocol.Event.Audio -> player?.data(e.pcm)
+            is ConvProtocol.Event.End -> player?.end(e.id)
+        }
+    }
+
+    /** Queue one frame for the desktop — only ever while the gate is open. */
+    private fun send(msg: Map<String, Any?>): Boolean {
+        if (_gate.value != ConvProtocol.Gate.Ready) return false
+        return outbox?.trySend(msg)?.isSuccess == true
+    }
+
+    // ---- the take (called by ConversationService) -----------------------------
+
+    /** Push-to-talk down: barge in on a reply if one is playing, then start. */
+    internal fun beginTake(): Boolean {
+        if (_gate.value != ConvProtocol.Gate.Ready) return false
+        if (_speaking.value || _state.value is ConvProtocol.State.Speaking) hush()
+        acquireWifi()
+        val hint = ConvProtocol.sessionHint(Link.desk.value.windows)
+        Log.i(TAG, "conv start (session hint: ${hint ?: "none"})")
+        _state.value = ConvProtocol.State.Listening
+        return send(ConvProtocol.startFrame(hint))
+    }
+
+    internal fun takeAudio(pcm: ByteArray) { send(ConvProtocol.audioFrame(pcm)) }
+
+    internal fun endTake(cancel: Boolean) {
+        send(ConvProtocol.opFrame(if (cancel) "cancel" else "stop"))
+        if (cancel) {
+            _state.value = ConvProtocol.State.Idle
+            scheduleWifiRelease()
+        }
+    }
+
+    /** Stop the desktop speaking and silence this phone now. */
+    fun hush() {
+        synchronized(utterances) { utterances.hush() }
+        player?.stopNow()
+        send(ConvProtocol.opFrame("hush"))
+    }
+
+    // ---- verbs for the tile and the button ------------------------------------
+
+    /** Press: start a take. No-op unless the gate is open. */
+    fun talk(context: Context) {
+        if (_gate.value != ConvProtocol.Gate.Ready || ConversationService.active.value) return
+        val a = context.applicationContext
+        a.startForegroundService(Intent(a, ConversationService::class.java).setAction(ConversationService.ACTION_START))
+    }
+
+    /** Release: send the take (or throw it away). */
+    fun release(context: Context, cancel: Boolean) {
+        val a = context.applicationContext
+        // Sent even when the take is not marked active yet: a press released
+        // before the service came up must still cancel it (intents arrive in order).
+        runCatching {
+            a.startService(
+                Intent(a, ConversationService::class.java)
+                    .setAction(if (cancel) ConversationService.ACTION_CANCEL else ConversationService.ACTION_STOP)
+            )
+        }.onFailure { Log.w(TAG, "release: ${it.message}") }
+    }
+
+    /** The tile's tap: start, or send the take in flight. */
+    fun toggle(context: Context) {
+        if (ConversationService.active.value) release(context, cancel = false) else talk(context)
+    }
+
+    /** Link lost or service gone: drop the take, the reply and the Wi-Fi lock, send nothing. */
+    private fun endLocally() {
+        app?.let { a -> if (ConversationService.active.value) a.startService(Intent(a, ConversationService::class.java).setAction(ConversationService.ACTION_DROP)) }
+        synchronized(utterances) { utterances.reset() }
+        player?.stopNow()
+        _state.value = ConvProtocol.State.Idle
+        cancelWifiRelease()
+        releaseWifi()
+    }
+
+    // ---- Wi-Fi: low latency for the life of a conversation ------------------
+
+    @SuppressLint("WakelockTimeout")
+    @Synchronized private fun acquireWifi() {
+        cancelWifiRelease()
+        val a = app ?: return
+        val lock = wifiLock ?: runCatching {
+            (a.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "lattice:conversation")
+                .apply { setReferenceCounted(false) }
+        }.getOrNull()?.also { wifiLock = it } ?: return
+        if (!lock.isHeld) runCatching { lock.acquire() }.onFailure { Log.w(TAG, "wifi lock: ${it.message}") }
+    }
+
+    @Synchronized private fun releaseWifi() {
+        wifiLock?.let { if (it.isHeld) runCatching { it.release() } }
+    }
+
+    @Synchronized private fun scheduleWifiRelease() {
+        cancelWifiRelease()
+        val s = scope ?: return releaseWifi()
+        wifiRelease = s.launch {
+            delay(WIFI_GRACE_MS)
+            if (!ConversationService.active.value && !_speaking.value) releaseWifi()
+        }
+    }
+
+    @Synchronized private fun cancelWifiRelease() {
+        wifiRelease?.cancel()
+        wifiRelease = null
+    }
+
+    // ---- the reply's speaker ---------------------------------------------------
+
+    /**
+     * Plays s16le 24 kHz mono utterances. The network side only enqueues; the
+     * writing, the drain and the audio focus live on this thread. A [stopNow]
+     * bumps the generation, so anything queued before it is dropped unplayed.
+     */
+    private class Player(ctx: Context) {
+        private sealed class Cmd(val gen: Int) {
+            class Begin(gen: Int) : Cmd(gen)
+            class Data(gen: Int, val pcm: ByteArray) : Cmd(gen)
+            class End(gen: Int) : Cmd(gen)
+            class Release(gen: Int) : Cmd(gen)
+            class Quit : Cmd(-1)
+        }
+
+        private val queue = LinkedBlockingQueue<Cmd>()
+        @Volatile private var gen = 0
+        private val lock = Any()
+        private var track: AudioTrack? = null
+        private var written = 0L
+        private var focus: AudioFocusRequest? = null
+        private val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        private val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        private var thread: Thread? = null
+
+        fun start() {
+            thread = Thread({ loop() }, "conv-player").apply { isDaemon = true; start() }
+        }
+
+        fun begin(@Suppress("UNUSED_PARAMETER") id: Long) { queue.put(Cmd.Begin(gen)) }
+        fun data(pcm: ByteArray) { queue.put(Cmd.Data(gen, pcm)) }
+        fun end(@Suppress("UNUSED_PARAMETER") id: Long) { queue.put(Cmd.End(gen)) }
+
+        fun stopNow() {
+            gen++
+            queue.clear()
+            synchronized(lock) { track?.let { runCatching { it.pause(); it.flush() } } }
+            queue.put(Cmd.Release(gen))
+        }
+
+        fun quit() {
+            stopNow()
+            queue.put(Cmd.Quit())
+        }
+
+        private fun loop() {
+            while (true) {
+                val c = try { queue.take() } catch (_: InterruptedException) { return }
+                if (c is Cmd.Quit) { teardown(); return }
+                if (c is Cmd.Release) { teardown(); continue }
+                if (c.gen != gen) continue
+                try {
+                    when (c) {
+                        is Cmd.Begin -> open()
+                        is Cmd.Data -> {
+                            val t = synchronized(lock) { track } ?: open() ?: continue
+                            val n = t.write(c.pcm, 0, c.pcm.size, AudioTrack.WRITE_BLOCKING)
+                            if (n > 0) written += n / 2
+                        }
+                        is Cmd.End -> {
+                            drain(c.gen)
+                            // Another utterance already queued (an earcon then the
+                            // summary): keep the track and the focus for it.
+                            if (queue.peek() !is Cmd.Begin) teardown()
+                        }
+                        else -> {}
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "player: ${e.message}")
+                    teardown()
+                }
+            }
+        }
+
+        private fun open(): AudioTrack? {
+            synchronized(lock) { track }?.let { return it }
+            val min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val t = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(maxOf(min, FRAME_BYTES * 3))
+                .build()
+            if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); return null }
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attrs)
+                .setOnAudioFocusChangeListener { change ->
+                    if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                        // A call or another app took the speaker: stop, and stop the desktop too.
+                        Log.i(TAG, "audio focus lost ($change): hush")
+                        Conversation.hush()
+                    }
+                }
+                .build()
+            audio.requestAudioFocus(req)
+            focus = req
+            written = 0L
+            t.play()
+            synchronized(lock) { track = t }
+            _speaking.value = true
+            return t
+        }
+
+        /** Wait until what was written has come out of the speaker (bounded). */
+        private fun drain(g: Int) {
+            val t = synchronized(lock) { track } ?: return
+            val deadline = System.currentTimeMillis() + (written * 1000 / RATE) + 1_000
+            while (g == gen && System.currentTimeMillis() < deadline) {
+                val head = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                if (head >= written) break
+                Thread.sleep(20)
+            }
+        }
+
+        private fun teardown() {
+            val t = synchronized(lock) { track.also { track = null } }
+            t?.let { runCatching { it.stop() }; it.release() }
+            focus?.let { audio.abandonAudioFocusRequest(it) }
+            focus = null
+            written = 0L
+            if (_speaking.value) {
+                _speaking.value = false
+                // The reply is done here; let the Wi-Fi lock follow the desktop's state.
+                val st = _state.value
+                if (st is ConvProtocol.State.Idle || st is ConvProtocol.State.Error) scheduleWifiRelease()
+            }
+        }
+
+        companion object {
+            const val RATE = 24_000
+            /** 100 ms of 24 kHz mono s16. */
+            const val FRAME_BYTES = RATE / 10 * 2
+        }
+    }
+}

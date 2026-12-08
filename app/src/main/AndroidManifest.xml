@@ -115,6 +115,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Conversation mode: one push-to-talk take on the built-in mic. -->
+        <service
+            android:name=".ConversationService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <service
             android:name=".ListenService"
             android:exported="false"
@@ -126,6 +132,19 @@
             android:exported="true"
             android:icon="@drawable/ic_stat_mic"
             android:label="Dictate"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
+
+        <!-- Quick Settings tile: talk to the focused Agent Session (conversation mode). -->
+        <service
+            android:name=".ConverseTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_mic"
+            android:label="Converse"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

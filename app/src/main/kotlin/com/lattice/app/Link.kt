@@ -34,6 +34,8 @@ object Link {
         val focused: Boolean, val floating: Boolean, val visible: Boolean,
         /** Output-relative logical px of the window, null while scrolled out of view. */
         val rect: FloatArray?,
+        /** The window's tag (an Agent Session window's session name); empty from older desktops. */
+        val tag: String = "",
     )
     data class Desk(
         val outputs: List<Output> = emptyList(),
@@ -245,6 +247,7 @@ object Link {
                 it["focused"] as? Boolean ?: false, it["floating"] as? Boolean ?: false,
                 it["visible"] as? Boolean ?: true,
                 if (r != null && r.size == 4) r.toFloatArray() else null,
+                it["tag"] as? String ?: "",
             )
         } ?: emptyList()
         return Desk(outputs, workspaces, windows)

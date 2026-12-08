@@ -104,6 +104,8 @@ class MediaSessionBeaconService : LifecycleService() {
                 DesktopAuth.attach(this, it, lifecycleScope)
                 // So do agents asking for the human (desktop `phone-notify`).
                 AgentNotifications.attach(this, it, lifecycleScope)
+                // Conversation mode: push-to-talk out, the spoken reply in.
+                Conversation.attach(this, it, lifecycleScope)
                 AudioRouteMonitor.attach(this, it, lifecycleScope)
             }
         }
@@ -162,6 +164,7 @@ class MediaSessionBeaconService : LifecycleService() {
         beaconJob = null
         ControlChannelClient.publish(null)
         Link.detach()
+        Conversation.detach()
         link?.stop()
         link = null
         commandListener?.close()

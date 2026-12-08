@@ -351,6 +351,19 @@
     <string name="notif_not_answering">%1$s is not answering</string>
     <string name="notif_sending">Sending this phone\'s sound</string>
     <string name="notif_listening_to">Listening to %1$s</string>
+    <string name="converse_title">Converse</string>
+    <string name="notif_conv_listening">Converse · listening</string>
+    <string name="notif_conv_body">Tap “send” when you are done.</string>
+    <string name="conv_send">send</string>
+    <string name="conv_hold_to_talk">hold to talk</string>
+    <string name="conv_button_a11y">Talk to the agent. Hold to talk, release to send.</string>
+    <string name="conv_state_listening">Listening</string>
+    <string name="conv_state_thinking">Thinking</string>
+    <string name="conv_state_speaking">Speaking</string>
+    <string name="conv_state_ready">Ready</string>
+    <string name="conv_state_error">Could not talk to the agent</string>
+    <string name="conv_desktop_too_old">desktop too old</string>
+    <string name="conv_tile_listening">Listening · tap to send</string>
     <string name="notif_say_listening">Say · listening</string>
     <string name="notif_say_body">Tap “type it” when you are done.</string>
 </resources>

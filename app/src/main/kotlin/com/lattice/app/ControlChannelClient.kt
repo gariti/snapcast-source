@@ -661,6 +661,8 @@ class ControlChannelClient(
             "notify",
             // np carries dur/pos/spd/seek; cmd opcode 9 seeks (arg = ms).
             "seek",
+            // Conversation mode: conv out, say/saya/conv-state in (Conversation).
+            "conv",
         )
         /** Timing for "no session": not playing, nothing known. */
         private val NO_TIMING = PlaybackClock.Timing(

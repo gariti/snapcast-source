@@ -263,6 +263,7 @@ private fun CanvasCard(
     val focused = desk.focused
     val ws = focused?.workspace?.let { id -> desk.workspaces.firstOrNull { it.id == id } }
     val termScreen by Link.term.collectAsState()
+    val convGate by Conversation.gate.collectAsState()
     val closeArm = rememberArm()
 
     val title = when {
@@ -365,6 +366,11 @@ private fun CanvasCard(
             if (!shrunk && !termMode && !webMode) {
                 LxSectionGap()
                 WindowList(desk = desk, ws = ws, prefs = prefs, enabled = ready, modifier = Modifier.weight(1f, fill = true))
+            }
+            if (!shrunk && convGate == ConvProtocol.Gate.Ready) {
+                // Conversation mode: talk to the desktop's Agent Session.
+                Spacer(Modifier.height(lx.u(0.4f)))
+                ConverseControl()
             }
             if (!shrunk) {
                 Spacer(Modifier.height(lx.u(0.4f)))

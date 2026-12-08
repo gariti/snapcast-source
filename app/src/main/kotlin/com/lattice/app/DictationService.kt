@@ -53,6 +53,12 @@ class DictationService : LifecycleService() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (ConversationService.active.value) {
+            Log.w(TAG, "a conversation take has the microphone")
+            Link.clearDict()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!Link.ready) {
             Log.w(TAG, "desktop bridge not ready")
             stopSelf()
