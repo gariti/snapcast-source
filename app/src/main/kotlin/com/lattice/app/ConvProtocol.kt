@@ -11,9 +11,16 @@ package com.lattice.app
  *   stops the desktop speaking.
  * - desktop → phone `{t:"say", op:"begin"|"end", id}` around `{t:"saya", id, d}`
  *   (s16le 24 kHz mono), and `{t:"conv", op:"state", state, text?}`.
+ * - Hands-free (cap `conv-hf`): `{t:"conv", op:"start", mode:"handsfree",
+ *   session?}`, then `dicta` for as long as it is on, then `{op:"end"}`. The
+ *   desktop sends `{op:"barge"}` (the user talked over the reply: stop playing
+ *   it, send nothing back) and `{op:"ended", reason}` (the conversation is
+ *   over on the desktop: close the mic, let the goodbye play out).
  */
 object ConvProtocol {
     const val CAP = "conv"
+    /** The desktop speaks hands-free conversation (`mode:"handsfree"`, `end`, `barge`, `ended`). */
+    const val CAP_HF = "conv-hf"
     /** The Agent Session Card App's app id; its window's `tag` is the session name. */
     const val AGENT_SESSION_APP = "agent-session"
 
@@ -44,6 +51,13 @@ object ConvProtocol {
     }
 
     /**
+     * Hands-free is offered only on top of a ready conversation gate AND a
+     * desktop that advertises [CAP_HF]; otherwise the app is push-to-talk only
+     * and never sends `mode:"handsfree"` or `end`.
+     */
+    fun handsFreeAvailable(gate: Gate, caps: Set<String>): Boolean = gate == Gate.Ready && CAP_HF in caps
+
+    /**
      * The session hint: the focused window's tag when it is an Agent Session
      * window. Only a hint; the desktop validates it and falls back to its own
      * focused session.
@@ -54,9 +68,15 @@ object ConvProtocol {
         return f.tag.takeIf { it.isNotBlank() }
     }
 
-    fun startFrame(session: String?): Map<String, Any?> =
-        if (session == null) mapOf("t" to "conv", "op" to "start")
-        else mapOf("t" to "conv", "op" to "start", "session" to session)
+    fun startFrame(session: String?, handsFree: Boolean = false): Map<String, Any?> = buildMap {
+        put("t", "conv")
+        put("op", "start")
+        if (handsFree) put("mode", "handsfree")
+        if (session != null) put("session", session)
+    }
+
+    /** Hands-free off: the button, the tile, the notification's Stop, the switch. */
+    fun endFrame(): Map<String, Any?> = opFrame("end")
 
     fun opFrame(op: String): Map<String, Any?> = mapOf("t" to "conv", "op" to op)
 
@@ -78,6 +98,10 @@ object ConvProtocol {
         data class Begin(val id: Long) : Event()
         data class Audio(val id: Long, val pcm: ByteArray) : Event()
         data class End(val id: Long) : Event()
+        /** The user talked over the reply (hands-free): stop playing it now, send nothing. */
+        data object Barge : Event()
+        /** The hands-free conversation is over on the desktop: close the mic, keep playing. */
+        data class Ended(val reason: String) : Event()
     }
 
     fun parseState(msg: Map<String, Any?>): State? {
@@ -109,6 +133,10 @@ object ConvProtocol {
         fun handle(msg: Map<String, Any?>): List<Event> {
             when (msg["t"]) {
                 "conv" -> {
+                    when (msg["op"]) {
+                        "barge" -> { barge(); return listOf(Event.Barge) }
+                        "ended" -> return listOf(Event.Ended((msg["reason"] as? String)?.takeIf { it.isNotBlank() } ?: "user"))
+                    }
                     val s = parseState(msg) ?: return emptyList()
                     if (s !is State.Speaking) hushed = false
                     return listOf(Event.StateChanged(s))
@@ -140,6 +168,16 @@ object ConvProtocol {
         fun hush() {
             current = null
             hushed = true
+        }
+
+        /**
+         * The desktop heard the user over the reply (hands-free): drop the
+         * current utterance only. Unlike [hush] the NEXT begin still plays (a
+         * queued summary, the next earcon): the desktop already stopped what
+         * it was saying, and nothing is sent back.
+         */
+        fun barge() {
+            current = null
         }
 
         fun reset() {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.lattice.app.lx.Alpha
+import com.lattice.app.lx.LxChip
 import com.lattice.app.lx.LxStatus
 import com.lattice.app.lx.LxText
 import com.lattice.app.lx.LxTheme
@@ -69,6 +71,11 @@ private const val MIN_TAKE_MS = 300L
  * word, a state, not an animation (reduced motion holds trivially).
  * Keyboard / D-pad: Enter, Space or the centre key held = held button.
  * TalkBack: a double-tap toggles (start, then send).
+ *
+ * Hands-free (desktop cap `conv-hf`): a "Hands-free" switch sits next to the
+ * button (persisted, off by default). On, the same button is a tap toggle,
+ * Start / End, for the whole conversation (tap, Enter / Space, or a TalkBack
+ * double-tap); flipping the switch while one runs ends it.
  */
 @Composable
 fun ConverseControl(modifier: Modifier = Modifier) {
@@ -76,6 +83,11 @@ fun ConverseControl(modifier: Modifier = Modifier) {
     val lx = LxTheme.current
     val r = lx.roles
     val taking by ConversationService.active.collectAsState()
+    val hfRunning by ConversationService.handsFree.collectAsState()
+    val hfAvailable by Conversation.handsFreeAvailable.collectAsState()
+    val hfOn by Conversation.handsFree.collectAsState()
+    // Hands-free tap toggle only when the desktop speaks it; else push-to-talk, unchanged.
+    val tapMode = (hfAvailable && hfOn) || hfRunning
     val state by Conversation.state.collectAsState()
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     var pressedAt by remember { mutableLongStateOf(0L) }
@@ -94,8 +106,19 @@ fun ConverseControl(modifier: Modifier = Modifier) {
         pressedAt = 0L
         Conversation.release(ctx, cancel = dragOff || short)
     }
+    /** Hands-free: Start or End. */
+    fun tap() {
+        pressedAt = 0L
+        if (ConversationService.active.value) { Conversation.toggle(ctx); return }
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ask.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        Conversation.talk(ctx)
+    }
     val onPress by rememberUpdatedState(::press)
     val onRelease by rememberUpdatedState(::release)
+    val onTap by rememberUpdatedState(::tap)
 
     val stateText = convStateText(ctx, state)
     val tone = when (state) {
@@ -103,8 +126,18 @@ fun ConverseControl(modifier: Modifier = Modifier) {
         ConvProtocol.State.Idle -> StatusTone.Info
         else -> StatusTone.Ok
     }
-    val label = stringResource(R.string.conv_hold_to_talk)
-    val a11y = stringResource(R.string.conv_button_a11y)
+    val label = when {
+        !tapMode -> stringResource(R.string.conv_hold_to_talk)
+        taking -> stringResource(R.string.conv_hf_end)
+        else -> stringResource(R.string.conv_hf_start)
+    }
+    val a11y = when {
+        !tapMode -> stringResource(R.string.conv_button_a11y)
+        taking -> stringResource(R.string.conv_hf_button_a11y_end)
+        else -> stringResource(R.string.conv_hf_button_a11y_start)
+    }
+    val hfLabel = stringResource(R.string.conv_hands_free)
+    val hfState = stringResource(if (hfOn) R.string.on else R.string.off)
     val lit = taking
     val fill = if (lit) r.accent.copy(alpha = Alpha.chipHot) else r.ink.copy(alpha = Alpha.keycapFill)
     val border = if (lit) r.accent.copy(alpha = 0.8f) else r.ink.copy(alpha = Alpha.keycapBorder)
@@ -121,7 +154,8 @@ fun ConverseControl(modifier: Modifier = Modifier) {
                 .clip(CircleShape)
                 .background(fill)
                 .border(lx.hairline, border, CircleShape)
-                .pointerInput(Unit) {
+                .pointerInput(tapMode) {
+                    if (tapMode) { detectTapGestures(onTap = { onTap() }); return@pointerInput }
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
@@ -145,6 +179,11 @@ fun ConverseControl(modifier: Modifier = Modifier) {
                 .onKeyEvent { e ->
                     val isTalkKey = e.key == Key.Enter || e.key == Key.NumPadEnter || e.key == Key.DirectionCenter || e.key == Key.Spacebar
                     if (!isTalkKey) return@onKeyEvent false
+                    if (tapMode) return@onKeyEvent when (e.type) {
+                        KeyEventType.KeyDown -> true
+                        KeyEventType.KeyUp -> { onTap(); true }
+                        else -> false
+                    }
                     when (e.type) {
                         KeyEventType.KeyDown -> { if (e.nativeKeyEvent.repeatCount == 0 && pressedAt == 0L) onPress(); true }
                         KeyEventType.KeyUp -> { onRelease(false); true }
@@ -158,7 +197,8 @@ fun ConverseControl(modifier: Modifier = Modifier) {
                     role = Role.Button
                     onClick {
                         // TalkBack double-tap: a toggle, since a screen-reader user cannot "hold".
-                        if (ConversationService.active.value) Conversation.release(ctx, cancel = false)
+                        if (tapMode) onTap()
+                        else if (ConversationService.active.value) Conversation.release(ctx, cancel = false)
                         else { pressedAt = 0L; Conversation.talk(ctx) }
                         true
                     }
@@ -169,6 +209,11 @@ fun ConverseControl(modifier: Modifier = Modifier) {
         ) {
             Icon(Icons.Filled.Mic, null, Modifier.size(lx.u(1.3f)), tint = fg)
             LxText(label, Type.label.copy(tracking = 1.sp, weight = if (lit) FontWeight.Medium else FontWeight.Normal), fg, maxLines = 1)
+        }
+        if (hfAvailable) {
+            LxChip(label = hfLabel, on = hfOn, role = Role.Switch, state = hfState) {
+                Conversation.setHandsFree(ctx, !hfOn)
+            }
         }
         Box(Modifier.weight(1f)) { LxStatus(stateText, tone) }
     }

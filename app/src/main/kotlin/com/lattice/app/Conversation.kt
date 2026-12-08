@@ -32,6 +32,10 @@ import java.util.concurrent.LinkedBlockingQueue
  * (an AudioTrack fed from a queue on its own thread, so the link's reader
  * never waits on the speaker). The wire logic is [ConvProtocol].
  *
+ * Hands-free (desktop cap `conv-hf`, the persisted switch [handsFree]): the
+ * same button is a tap toggle, the mic stays open for the whole conversation
+ * (also while the phone is locked), and the desktop decides where a take ends.
+ *
  * Every conv / dicta frame goes through ONE ordered sender, so `hush` always
  * reaches the desktop before the `start` that follows it, and `start` before
  * the first audio.
@@ -53,6 +57,17 @@ object Conversation {
     private val _gate = MutableStateFlow(ConvProtocol.Gate.NotLinked)
     /** Whether the control may be shown and the tile may be active. */
     val gate: StateFlow<ConvProtocol.Gate> = _gate.asStateFlow()
+
+    private val _handsFreeAvailable = MutableStateFlow(false)
+    /** The desktop speaks hands-free (gate Ready + cap `conv-hf`): the switch is shown. */
+    val handsFreeAvailable: StateFlow<Boolean> = _handsFreeAvailable.asStateFlow()
+
+    private val _handsFree = MutableStateFlow(false)
+    /** The user's switch (persisted). Only means anything while [handsFreeAvailable]. */
+    val handsFree: StateFlow<Boolean> = _handsFree.asStateFlow()
+
+    /** Would the button / tile start a hands-free conversation right now? */
+    fun handsFreeMode(): Boolean = _handsFreeAvailable.value && _handsFree.value
 
     private val _state = MutableStateFlow<ConvProtocol.State>(ConvProtocol.State.Idle)
     /** What the desktop last said the conversation is doing. */
@@ -76,6 +91,7 @@ object Conversation {
         app = ctx
         client = c
         scope = s
+        _handsFree.value = Prefs.of(ctx).getBoolean(Prefs.KEY_CONV_HANDS_FREE, false)
         player = Player(ctx).also { it.start() }
         val box = Channel<Map<String, Any?>>(Channel.UNLIMITED)
         outbox = box
@@ -84,12 +100,18 @@ object Conversation {
             s.launch(Dispatchers.Default) {
                 combine(c.state, c.bridgeUp) { st, up ->
                     val conn = st as? ControlChannelClient.LinkState.Connected
-                    ConvProtocol.gate(conn != null, conn?.proto ?: 0L, up, conn?.caps ?: emptySet())
-                }.collect { g ->
+                    val caps = conn?.caps ?: emptySet()
+                    val g = ConvProtocol.gate(conn != null, conn?.proto ?: 0L, up, caps)
+                    g to ConvProtocol.handsFreeAvailable(g, caps)
+                }.collect { (g, hf) ->
                     val was = _gate.value
                     _gate.value = g
+                    _handsFreeAvailable.value = hf
                     if (g != ConvProtocol.Gate.Ready && was == ConvProtocol.Gate.Ready) {
                         Log.i(TAG, "link gone ($g): ending the conversation here")
+                        endLocally()
+                    } else if (!hf && ConversationService.handsFree.value) {
+                        Log.i(TAG, "desktop no longer speaks conv-hf: ending hands-free here")
                         endLocally()
                     }
                 }
@@ -115,6 +137,7 @@ object Conversation {
         player = null
         client = null
         _gate.value = ConvProtocol.Gate.NotLinked
+        _handsFreeAvailable.value = false
     }
 
     private fun on(e: ConvProtocol.Event) {
@@ -127,6 +150,18 @@ object Conversation {
             is ConvProtocol.Event.Begin -> player?.begin(e.id)
             is ConvProtocol.Event.Audio -> player?.data(e.pcm)
             is ConvProtocol.Event.End -> player?.end(e.id)
+            is ConvProtocol.Event.Barge -> {
+                // Utterances already forgot the current id; silence what is queued. No hush back.
+                Log.i(TAG, "barge: the desktop heard the user over the reply")
+                player?.stopNow()
+            }
+            is ConvProtocol.Event.Ended -> {
+                Log.i(TAG, "hands-free ended on the desktop (${e.reason})")
+                // Close the mic, tell no one; the player keeps going for the goodbye / summary.
+                dropTake()
+                if (_state.value is ConvProtocol.State.Listening) _state.value = ConvProtocol.State.Idle
+                scheduleWifiRelease()
+            }
         }
     }
 
@@ -138,15 +173,19 @@ object Conversation {
 
     // ---- the take (called by ConversationService) -----------------------------
 
-    /** Push-to-talk down: barge in on a reply if one is playing, then start. */
-    internal fun beginTake(): Boolean {
+    /**
+     * Push-to-talk down: barge in on a reply if one is playing, then start.
+     * Hands-free: start without a hush (the desktop barges on speech itself).
+     */
+    internal fun beginTake(handsFree: Boolean): Boolean {
         if (_gate.value != ConvProtocol.Gate.Ready) return false
-        if (_speaking.value || _state.value is ConvProtocol.State.Speaking) hush()
+        if (handsFree && !_handsFreeAvailable.value) return false
+        if (!handsFree && (_speaking.value || _state.value is ConvProtocol.State.Speaking)) hush()
         acquireWifi()
         val hint = ConvProtocol.sessionHint(Link.desk.value.windows)
-        Log.i(TAG, "conv start (session hint: ${hint ?: "none"})")
+        Log.i(TAG, "conv start${if (handsFree) " hands-free" else ""} (session hint: ${hint ?: "none"})")
         _state.value = ConvProtocol.State.Listening
-        return send(ConvProtocol.startFrame(hint))
+        return send(ConvProtocol.startFrame(hint, handsFree))
     }
 
     internal fun takeAudio(pcm: ByteArray) { send(ConvProtocol.audioFrame(pcm)) }
@@ -159,6 +198,13 @@ object Conversation {
         }
     }
 
+    /** Hands-free off from this side: tell the desktop; the mic is already closed. */
+    internal fun endHandsFree() {
+        if (_handsFreeAvailable.value) send(ConvProtocol.endFrame())
+        _state.value = ConvProtocol.State.Idle
+        scheduleWifiRelease()
+    }
+
     /** Stop the desktop speaking and silence this phone now. */
     fun hush() {
         synchronized(utterances) { utterances.hush() }
@@ -168,11 +214,32 @@ object Conversation {
 
     // ---- verbs for the tile and the button ------------------------------------
 
-    /** Press: start a take. No-op unless the gate is open. */
+    /** Press (or, hands-free, the Start tap): start a take. No-op unless the gate is open. */
     fun talk(context: Context) {
         if (_gate.value != ConvProtocol.Gate.Ready || ConversationService.active.value) return
         val a = context.applicationContext
-        a.startForegroundService(Intent(a, ConversationService::class.java).setAction(ConversationService.ACTION_START))
+        a.startForegroundService(
+            Intent(a, ConversationService::class.java)
+                .setAction(ConversationService.ACTION_START)
+                .putExtra(ConversationService.EXTRA_HANDS_FREE, handsFreeMode())
+        )
+    }
+
+    /** End the hands-free conversation (the End tap, the tile, the switch). */
+    fun end(context: Context) {
+        val a = context.applicationContext
+        runCatching {
+            a.startService(Intent(a, ConversationService::class.java).setAction(ConversationService.ACTION_END))
+        }.onFailure { Log.w(TAG, "end: ${it.message}") }
+    }
+
+    /** The Hands-free switch. Persisted; flipping it while a hands-free conversation runs ends it. */
+    fun setHandsFree(context: Context, on: Boolean) {
+        if (_handsFree.value == on) return
+        _handsFree.value = on
+        Prefs.of(context).edit().putBoolean(Prefs.KEY_CONV_HANDS_FREE, on).apply()
+        Log.i(TAG, "hands-free switch ${if (on) "on" else "off"}")
+        if (ConversationService.handsFree.value) end(context)
     }
 
     /** Release: send the take (or throw it away). */
@@ -188,14 +255,23 @@ object Conversation {
         }.onFailure { Log.w(TAG, "release: ${it.message}") }
     }
 
-    /** The tile's tap: start, or send the take in flight. */
+    /** The tile's tap (and the hands-free button): start; send the take; or end hands-free. */
     fun toggle(context: Context) {
-        if (ConversationService.active.value) release(context, cancel = false) else talk(context)
+        when {
+            ConversationService.handsFree.value -> end(context)
+            ConversationService.active.value -> release(context, cancel = false)
+            else -> talk(context)
+        }
+    }
+
+    /** Close the mic without sending anything (the desktop ended it, or the link is gone). */
+    private fun dropTake() {
+        app?.let { a -> if (ConversationService.active.value) a.startService(Intent(a, ConversationService::class.java).setAction(ConversationService.ACTION_DROP)) }
     }
 
     /** Link lost or service gone: drop the take, the reply and the Wi-Fi lock, send nothing. */
     private fun endLocally() {
-        app?.let { a -> if (ConversationService.active.value) a.startService(Intent(a, ConversationService::class.java).setAction(ConversationService.ACTION_DROP)) }
+        dropTake()
         synchronized(utterances) { utterances.reset() }
         player?.stopNow()
         _state.value = ConvProtocol.State.Idle

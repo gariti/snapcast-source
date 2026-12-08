@@ -5,6 +5,7 @@ import com.lattice.app.ConvProtocol.Gate
 import com.lattice.app.ConvProtocol.State
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -133,5 +134,74 @@ class ConvProtocolTest {
         assertEquals(emptyList<Event>(), u.handle(mapOf("t" to "saya", "id" to 1L)))
         assertEquals(emptyList<Event>(), u.handle(saya(1, 0)))
         assertEquals(emptyList<Event>(), u.handle(mapOf("t" to "pcm", "d" to ByteArray(10))))
+    }
+
+    // ---- hands-free (cap conv-hf) ----------------------------------------------
+
+    private fun conv(op: String, vararg kv: Pair<String, Any?>) = mapOf("t" to "conv", "op" to op) + kv
+
+    @Test fun handsFreeNeedsTheReadyGateAndTheCap() {
+        assertEquals("conv-hf", ConvProtocol.CAP_HF)
+        val both = setOf("conv", "conv-hf")
+        assertTrue(ConvProtocol.handsFreeAvailable(Gate.Ready, both))
+        assertFalse(ConvProtocol.handsFreeAvailable(Gate.Ready, setOf("conv")))   // push-to-talk only
+        assertFalse(ConvProtocol.handsFreeAvailable(Gate.NotLinked, both))
+        assertFalse(ConvProtocol.handsFreeAvailable(Gate.DesktopTooOld, setOf("conv-hf")))
+        // conv-hf alone does not open the conv gate itself
+        assertEquals(Gate.DesktopTooOld, ConvProtocol.gate(true, 2, true, setOf("conv-hf")))
+    }
+
+    @Test fun handsFreeStartCarriesTheModeAndTheHint() {
+        assertEquals(
+            mapOf("t" to "conv", "op" to "start", "mode" to "handsfree", "session" to "s1"),
+            ConvProtocol.startFrame("s1", handsFree = true),
+        )
+        assertEquals(mapOf("t" to "conv", "op" to "start", "mode" to "handsfree"), ConvProtocol.startFrame(null, handsFree = true))
+        // push-to-talk start is unchanged: no mode key
+        assertTrue("mode" !in ConvProtocol.startFrame("s1"))
+        assertEquals(mapOf("t" to "conv", "op" to "start", "session" to "s1"), ConvProtocol.startFrame("s1", handsFree = false))
+    }
+
+    @Test fun endFrame() {
+        assertEquals(mapOf("t" to "conv", "op" to "end"), ConvProtocol.endFrame())
+    }
+
+    @Test fun bargeDropsTheCurrentUtteranceButTheNextBeginPlays() {
+        val u = ConvProtocol.Utterances()
+        u.handle(begin(4))
+        assertEquals(1, u.handle(saya(4)).size)
+        assertEquals(listOf<Event>(Event.Barge), u.handle(conv("barge")))
+        assertNull(u.current)
+        assertEquals(emptyList<Event>(), u.handle(saya(4)))           // the rest of the talked-over reply
+        assertEquals(emptyList<Event>(), u.handle(end(4)))            // its end: nothing to close
+        // Not sticky like hush: the next utterance (a queued summary, an earcon) plays,
+        // even with the desktop still saying "speaking".
+        u.handle(state("speaking"))
+        assertEquals(listOf<Event>(Event.Begin(5)), u.handle(begin(5)))
+        assertEquals(1, u.handle(saya(5)).size)
+    }
+
+    @Test fun bargeWithNothingPlayingIsHarmless() {
+        val u = ConvProtocol.Utterances()
+        assertEquals(listOf<Event>(Event.Barge), u.handle(conv("barge")))
+        assertEquals(listOf<Event>(Event.Begin(1)), u.handle(begin(1)))
+    }
+
+    @Test fun endedCarriesTheReasonAndLeavesPlaybackAlone() {
+        val u = ConvProtocol.Utterances()
+        u.handle(begin(2))
+        assertEquals(listOf<Event>(Event.Ended("timeout")), u.handle(conv("ended", "reason" to "timeout")))
+        assertEquals(listOf<Event>(Event.Ended("error")), u.handle(conv("ended", "reason" to "error")))
+        assertEquals(listOf<Event>(Event.Ended("user")), u.handle(conv("ended")))  // no reason
+        // The goodbye ("conversation ended") still plays.
+        assertEquals(2L, u.current)
+        assertEquals(1, u.handle(saya(2)).size)
+        assertEquals(listOf<Event>(Event.Begin(3)), u.handle(begin(3)).takeLast(1))
+    }
+
+    @Test fun unknownConvOpsAreIgnored() {
+        val u = ConvProtocol.Utterances()
+        assertEquals(emptyList<Event>(), u.handle(conv("something-new")))
+        assertEquals(emptyList<Event>(), u.handle(conv("start")))
     }
 }

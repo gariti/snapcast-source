@@ -34,6 +34,9 @@ object Prefs {
     /** DesktopAuth.Enrol name: where the desktop-auth key stands with the desktop. */
     const val KEY_AUTH_STATE = "desktop_auth_state"
 
+    /** Conversation mode: hands-free (tap to start / end) instead of hold-to-talk. Off by default. */
+    const val KEY_CONV_HANDS_FREE = "conv_hands_free"
+
     fun of(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 }

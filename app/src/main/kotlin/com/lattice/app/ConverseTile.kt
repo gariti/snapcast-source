@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
  * Converse from anywhere: tap to start talking to the desktop's focused Agent
  * Session, tap again to send. Active while listening; the subtitle is the
  * conversation's state. Unavailable unless the desktop speaks `conv`.
+ * Hands-free (the app's switch, desktop cap `conv-hf`): tap starts the
+ * conversation, tap again ends it; it keeps listening while locked.
  */
 class ConverseTile : TileService() {
 
@@ -23,8 +25,11 @@ class ConverseTile : TileService() {
         super.onStartListening()
         watch?.cancel()
         watch = scope.launch {
-            combine(Conversation.gate, ConversationService.active, Conversation.state) { g, a, s -> Triple(g, a, s) }
-                .collect { (g, a, s) -> render(g, a, s) }
+            combine(
+                Conversation.gate, ConversationService.active, Conversation.state,
+                ConversationService.handsFree,
+            ) { g, a, s, hf -> Rendered(g, a, s, hf) }
+                .collect { render(it) }
         }
     }
 
@@ -44,7 +49,16 @@ class ConverseTile : TileService() {
         }
     }
 
-    private fun render(gate: ConvProtocol.Gate, active: Boolean, state: ConvProtocol.State) {
+    private data class Rendered(
+        val gate: ConvProtocol.Gate,
+        val active: Boolean,
+        val state: ConvProtocol.State,
+        /** A hands-free conversation is running. */
+        val hfRunning: Boolean,
+    )
+
+    private fun render(r: Rendered) {
+        val (gate, active, state, hfRunning) = r
         val tile = qsTile ?: return
         tile.label = getString(R.string.converse_title)
         tile.state = when {
@@ -56,6 +70,8 @@ class ConverseTile : TileService() {
             ConvProtocol.Gate.NotLinked -> getString(R.string.not_linked)
             ConvProtocol.Gate.DesktopTooOld -> getString(R.string.conv_desktop_too_old)
             ConvProtocol.Gate.Ready -> when {
+                // Hands-free: the live state; locked, its name only.
+                hfRunning -> convStateText(this, if (isLocked) TileGuard.redact(state) else state)
                 active -> getString(R.string.conv_tile_listening)
                 // Locked: the state's name only (no transcript, no error text).
                 isLocked -> convStateText(this, TileGuard.redact(state))

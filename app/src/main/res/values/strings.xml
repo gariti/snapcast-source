@@ -364,6 +364,13 @@
     <string name="conv_state_error">Could not talk to the agent</string>
     <string name="conv_desktop_too_old">desktop too old</string>
     <string name="conv_tile_listening">Listening · tap to send</string>
+    <string name="conv_hands_free">Hands-free</string>
+    <string name="conv_hf_start">Start</string>
+    <string name="conv_hf_end">End</string>
+    <string name="conv_hf_button_a11y_start">Hands-free conversation with the agent. Double-tap to start.</string>
+    <string name="conv_hf_button_a11y_end">Hands-free conversation with the agent. Double-tap to end.</string>
+    <string name="conv_hf_stop">Stop</string>
+    <string name="notif_conv_hf_title">Hands-free is listening</string>
     <string name="notif_say_listening">Say · listening</string>
     <string name="notif_say_body">Tap “type it” when you are done.</string>
 </resources>

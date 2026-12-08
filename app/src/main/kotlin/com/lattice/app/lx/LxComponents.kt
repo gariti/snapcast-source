@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -357,7 +358,11 @@ fun LxFig(n: String, unit: String, hot: Boolean = false, color: Color = LxTheme.
 
 // ── chips ─────────────────────────────────────────────────────────────────
 
-/** A pill stop that toggles or picks: accent-tinted, `on` at the current alpha. */
+/**
+ * A pill stop that toggles or picks: accent-tinted, `on` at the current alpha.
+ * A setting that is a switch passes [role] = [Role.Switch] and a [state]
+ * ("on" / "off") so TalkBack reads it as one.
+ */
 @Composable
 fun LxChip(
     label: String,
@@ -368,6 +373,8 @@ fun LxChip(
     key: String? = null,
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
+    role: Role = Role.Checkbox,
+    state: String? = null,
     onClick: () -> Unit,
 ) {
     val lx = LxTheme.current
@@ -386,9 +393,12 @@ fun LxChip(
             .clip(CircleShape)
             .background(fill)
             .border(lx.hairline, border, CircleShape)
-            .clickable(enabled = enabled, role = Role.Checkbox, onClick = onClick)
+            .clickable(enabled = enabled, role = role, onClick = onClick)
             .lxFocusRing(true)
-            .semantics { contentDescription = if (on) "$label, on" else label }
+            .semantics {
+                if (state != null) { contentDescription = label; stateDescription = state }
+                else contentDescription = if (on) "$label, on" else label
+            }
             .padding(horizontal = lx.u(0.95f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(lx.u(0.4f)),

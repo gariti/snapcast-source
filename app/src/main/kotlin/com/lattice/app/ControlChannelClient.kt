@@ -663,6 +663,8 @@ class ControlChannelClient(
             "seek",
             // Conversation mode: conv out, say/saya/conv-state in (Conversation).
             "conv",
+            // Hands-free conversation: mode:"handsfree" / end out, barge / ended in.
+            "conv-hf",
         )
         /** Timing for "no session": not playing, nothing known. */
         private val NO_TIMING = PlaybackClock.Timing(
