@@ -50,7 +50,9 @@ class DictationTile : TileService() {
             }
             return
         }
-        DictationService.toggle(this)
+        // From the lock screen this would type into the desktop's focused
+        // window for whoever holds the phone: unlock first (TileGuard).
+        runUnlocked { if (Link.ready) DictationService.toggle(this) }
     }
 
     private fun render(active: Boolean, ready: Boolean) {
