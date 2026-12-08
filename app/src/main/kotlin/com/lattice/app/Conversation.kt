@@ -9,6 +9,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.net.wifi.WifiManager
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +64,10 @@ object Conversation {
 
     private var wifiLock: WifiManager.WifiLock? = null
     private var wifiRelease: Job? = null
+    /** Lets the lock go after [ConvProtocol.WIFI_QUIET_MS] with no conv frame either way. */
+    private var wifiQuiet: Job? = null
+    /** elapsedRealtime of the last conv / say / saya / dicta frame, in or out. */
+    @Volatile private var lastFrameAt = 0L
     private var scope: CoroutineScope? = null
 
     fun attach(context: Context, c: ControlChannelClient, s: CoroutineScope) {
@@ -93,6 +98,7 @@ object Conversation {
                 c.messages.collect { msg ->
                     val t = msg["t"]
                     if (t != "conv" && t != "say" && t != "saya") return@collect
+                    lastFrameAt = SystemClock.elapsedRealtime()
                     for (e in synchronized(utterances) { utterances.handle(msg) }) on(e)
                 }
             },
@@ -127,7 +133,7 @@ object Conversation {
     /** Queue one frame for the desktop — only ever while the gate is open. */
     private fun send(msg: Map<String, Any?>): Boolean {
         if (_gate.value != ConvProtocol.Gate.Ready) return false
-        return outbox?.trySend(msg)?.isSuccess == true
+        return (outbox?.trySend(msg)?.isSuccess == true).also { if (it) lastFrameAt = SystemClock.elapsedRealtime() }
     }
 
     // ---- the take (called by ConversationService) -----------------------------
@@ -209,9 +215,25 @@ object Conversation {
                 .apply { setReferenceCounted(false) }
         }.getOrNull()?.also { wifiLock = it } ?: return
         if (!lock.isHeld) runCatching { lock.acquire() }.onFailure { Log.w(TAG, "wifi lock: ${it.message}") }
+        lastFrameAt = SystemClock.elapsedRealtime()
+        if (wifiQuiet?.isActive != true) {
+            wifiQuiet = scope?.launch {
+                while (true) {
+                    val left = ConvProtocol.wifiQuietLeft(lastFrameAt, SystemClock.elapsedRealtime())
+                    if (left <= 0) {
+                        Log.i(TAG, "no conv frames for ${ConvProtocol.WIFI_QUIET_MS / 1000} s: releasing the Wi-Fi lock")
+                        releaseWifi()
+                        break
+                    }
+                    delay(left)
+                }
+            }
+        }
     }
 
     @Synchronized private fun releaseWifi() {
+        wifiQuiet?.cancel()
+        wifiQuiet = null
         wifiLock?.let { if (it.isHeld) runCatching { it.release() } }
     }
 

@@ -20,6 +20,17 @@ class ConvProtocolTest {
         if (text == null) mapOf("t" to "conv", "op" to "state", "state" to s)
         else mapOf("t" to "conv", "op" to "state", "state" to s, "text" to text)
 
+    // ---- the Wi-Fi lock's quiet timeout ----------------------------------------
+
+    @Test fun wifiLockLetsGoAfterTwoQuietMinutes() {
+        assertEquals(120_000L, ConvProtocol.WIFI_QUIET_MS)
+        assertEquals(120_000L, ConvProtocol.wifiQuietLeft(1_000L, 1_000L))
+        assertEquals(1L, ConvProtocol.wifiQuietLeft(1_000L, 120_999L))
+        assertTrue(ConvProtocol.wifiQuietLeft(1_000L, 121_000L) <= 0)
+        // a frame resets the clock
+        assertEquals(120_000L, ConvProtocol.wifiQuietLeft(121_000L, 121_000L))
+    }
+
     // ---- the caps gate -------------------------------------------------------
 
     @Test fun gateNeedsProto2BridgeAndTheCap() {

@@ -17,6 +17,18 @@ object ConvProtocol {
     /** The Agent Session Card App's app id; its window's `tag` is the session name. */
     const val AGENT_SESSION_APP = "agent-session"
 
+    /**
+     * The low-latency Wi-Fi lock lets go on its own after this long with no
+     * conv frame in either direction (a take, a state, the reply's audio), as
+     * well as on idle / error / unlink. A constant for now; VOICE.md lists it
+     * as a future knob.
+     */
+    const val WIFI_QUIET_MS = 120_000L
+
+    /** How long the Wi-Fi lock may still be held, given the last conv frame; ≤ 0 = release now. */
+    fun wifiQuietLeft(lastFrameMs: Long, nowMs: Long, quietMs: Long = WIFI_QUIET_MS): Long =
+        lastFrameMs + quietMs - nowMs
+
     /** Why the control is (not) there. */
     enum class Gate { Ready, NotLinked, DesktopTooOld }
 
