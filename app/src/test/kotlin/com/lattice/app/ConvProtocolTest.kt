@@ -204,4 +204,68 @@ class ConvProtocolTest {
         assertEquals(emptyList<Event>(), u.handle(conv("something-new")))
         assertEquals(emptyList<Event>(), u.handle(conv("start")))
     }
+
+    // ---- started from the desk (cap `conv-invite`) ------------------------------
+
+    private fun inviteMsg(mode: String?, s: String? = "claude-nixos-x-1", b: String? = "") = buildMap<String, Any?> {
+        put("t", "conv"); put("op", "invite")
+        if (mode != null) put("mode", mode)
+        if (b != null) put("b", b)
+        if (s != null) put("s", s)
+    }
+
+    @Test fun parsesTheDesksInvite() {
+        assertEquals(ConvProtocol.Invite(true, "", "claude-nixos-x-1"), ConvProtocol.parseInvite(inviteMsg("handsfree")))
+        assertEquals(ConvProtocol.Invite(false, "agent-vps", "s1"), ConvProtocol.parseInvite(inviteMsg("ptt", "s1", "agent-vps")))
+        // b missing = this desk
+        assertEquals("", ConvProtocol.parseInvite(inviteMsg("ptt", "s1", null))!!.b)
+        assertNull(ConvProtocol.parseInvite(inviteMsg("talk")))
+        assertNull(ConvProtocol.parseInvite(inviteMsg(null)))
+        assertNull(ConvProtocol.parseInvite(inviteMsg("ptt", "")))
+        assertNull(ConvProtocol.parseInvite(inviteMsg("ptt", null)))
+        assertNull(ConvProtocol.parseInvite(inviteMsg("ptt", "x".repeat(129))))
+        // our own answer is not an invite
+        assertNull(ConvProtocol.parseInvite(ConvProtocol.inviteAnswer(ConvProtocol.Invite(true, "", "s1"), "waiting")))
+        assertEquals("handsfree", ConvProtocol.Invite(true, "", "s").mode)
+        assertEquals("ptt", ConvProtocol.Invite(false, "", "s").mode)
+    }
+
+    @Test fun answersNameTheSession() {
+        val inv = ConvProtocol.Invite(true, "", "s1")
+        assertEquals(
+            mapOf("t" to "conv", "op" to "invite", "state" to "waiting", "b" to "", "s" to "s1"),
+            ConvProtocol.inviteAnswer(inv, "waiting"),
+        )
+        assertEquals("declined", ConvProtocol.inviteAnswer(inv, "refused", "declined")["reason"])
+        assertFalse(ConvProtocol.inviteAnswer(inv, "started", "").containsKey("reason"))
+    }
+
+    @Test fun anInviteStartsAtOnceOnlyInFront() {
+        val inv = ConvProtocol.Invite(true, "", "s1")
+        fun d(
+            gate: Gate = Gate.Ready, hf: Boolean = true, mic: Boolean = true, dict: Boolean = false,
+            front: Boolean = false, active: Boolean = false, activeHf: Boolean = false, to: SessProtocol.Key? = null,
+            i: ConvProtocol.Invite = inv,
+        ) = ConvProtocol.decideInvite(i, gate, hf, mic, dict, front, active, activeHf, to)
+        // Android 14: no mic from the background, so the heads-up asks
+        assertEquals(ConvProtocol.InviteDecision.Ask, d())
+        assertEquals(ConvProtocol.InviteDecision.Start, d(front = true))
+        // the same conversation already on: it is the answer
+        assertEquals(ConvProtocol.InviteDecision.AlreadyOn, d(active = true, activeHf = true, to = inv.key))
+        // another session (or the other mode) on: the user decides, even in front
+        assertEquals(ConvProtocol.InviteDecision.Ask, d(front = true, active = true, activeHf = true, to = SessProtocol.Key("", "s2")))
+        assertEquals(ConvProtocol.InviteDecision.Ask, d(front = true, active = true, activeHf = false, to = inv.key))
+        // refusals
+        assertTrue(d(gate = Gate.NotLinked) is ConvProtocol.InviteDecision.Refuse)
+        assertTrue(d(hf = false) is ConvProtocol.InviteDecision.Refuse)
+        assertEquals(ConvProtocol.InviteDecision.Start, d(hf = false, front = true, i = ConvProtocol.Invite(false, "", "s1")))
+        assertTrue(d(mic = false, front = true) is ConvProtocol.InviteDecision.Refuse)
+        assertTrue(d(dict = true, front = true) is ConvProtocol.InviteDecision.Refuse)
+    }
+
+    @Test fun anInviteIsNotAStateAndEndedDeskIsAnEnd() {
+        val u = ConvProtocol.Utterances()
+        assertTrue(u.handle(inviteMsg("handsfree")).isEmpty())
+        assertEquals(listOf(Event.Ended("desk")), u.handle(mapOf("t" to "conv", "op" to "ended", "reason" to "desk")))
+    }
 }

@@ -121,6 +121,7 @@ object Conversation {
                     val t = msg["t"]
                     if (t != "conv" && t != "say" && t != "saya") return@collect
                     lastFrameAt = SystemClock.elapsedRealtime()
+                    if (t == "conv" && msg["op"] == "invite") { onInvite(msg); return@collect }
                     for (e in synchronized(utterances) { utterances.handle(msg) }) on(e)
                 }
             },
@@ -157,6 +158,8 @@ object Conversation {
             }
             is ConvProtocol.Event.Ended -> {
                 Log.i(TAG, "hands-free ended on the desktop (${e.reason})")
+                // the desk ended it, or withdrew an invite not yet answered
+                withdrawInvite()
                 // Close the mic, tell no one; the player keeps going for the goodbye / summary.
                 dropTake()
                 if (_state.value is ConvProtocol.State.Listening) _state.value = ConvProtocol.State.Idle
@@ -291,6 +294,100 @@ object Conversation {
         _state.value = ConvProtocol.State.Idle
         cancelWifiRelease()
         releaseWifi()
+    }
+
+    // ---- started from the desk (cap `conv-invite`) ------------------------------
+
+    /** The invite the heads-up is showing (one at a time; a new one replaces it). */
+    @Volatile private var invite: ConvProtocol.Invite? = null
+
+    /** An activity of ours is in front (not merely a foreground service): Android lets it open the mic. */
+    private fun inFront(): Boolean {
+        val info = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(info)
+        return info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    private fun onInvite(msg: Map<String, Any?>) {
+        val a = app ?: return
+        val inv = ConvProtocol.parseInvite(msg) ?: run { Log.w(TAG, "invite: not a well-formed invite; ignored"); return }
+        val mic = androidx.core.content.ContextCompat.checkSelfPermission(a, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        val front = inFront()
+        val d = ConvProtocol.decideInvite(
+            inv, _gate.value, _handsFreeAvailable.value, mic, DictationService.active.value,
+            front, ConversationService.active.value, ConversationService.handsFree.value, target,
+        )
+        Log.i(TAG, "invite ${inv.mode} ${inv.b}/${inv.s} (in front: $front): $d")
+        when (d) {
+            is ConvProtocol.InviteDecision.Refuse -> send(ConvProtocol.inviteAnswer(inv, "refused", d.reason))
+            ConvProtocol.InviteDecision.AlreadyOn -> send(ConvProtocol.inviteAnswer(inv, "started"))
+            ConvProtocol.InviteDecision.Start -> {
+                withdrawInvite()
+                startInvited(a, inv)
+            }
+            ConvProtocol.InviteDecision.Ask -> {
+                invite = inv
+                if (InviteNotice.show(a, inv, sessionTitle(inv))) send(ConvProtocol.inviteAnswer(inv, "waiting"))
+                else {
+                    invite = null
+                    send(ConvProtocol.inviteAnswer(inv, "refused", "notifications are off"))
+                }
+            }
+        }
+    }
+
+    private fun sessionTitle(inv: ConvProtocol.Invite): String =
+        Link.sessions.brokers.value.firstOrNull { it.b == inv.b }?.sessions
+            ?.firstOrNull { it.name == inv.s }?.title?.takeIf { it.isNotBlank() } ?: inv.s
+
+    /** Open the mic for [inv] and tell the desk. The caller has the app in front. */
+    private fun startInvited(context: Context, inv: ConvProtocol.Invite) {
+        val a = context.applicationContext
+        target = inv.key
+        send(ConvProtocol.inviteAnswer(inv, "started"))
+        a.startForegroundService(
+            Intent(a, ConversationService::class.java)
+                .setAction(ConversationService.ACTION_START)
+                .putExtra(ConversationService.EXTRA_HANDS_FREE, inv.handsFree)
+        )
+    }
+
+    /**
+     * The heads-up's Start, from [InviteActivity] (in front, so the mic may
+     * open). A conversation already on (another session) ends first: the
+     * desk asked for this one.
+     */
+    internal fun acceptInvite(context: Context) {
+        val inv = invite ?: run { Log.i(TAG, "invite Start: nothing pending (withdrawn or expired)"); return }
+        invite = null
+        InviteNotice.cancel(context)
+        if (_gate.value != ConvProtocol.Gate.Ready) { Log.w(TAG, "invite Start: link gone"); return }
+        if (!ConversationService.active.value) { startInvited(context, inv); return }
+        Log.i(TAG, "invite Start: moving the conversation to ${inv.b}/${inv.s}")
+        if (ConversationService.handsFree.value) end(context) else release(context, cancel = true)
+        scope?.launch {
+            // the service stops on the main thread; start the new one after it has
+            var waited = 0
+            while (ConversationService.active.value && waited < 2_000) { delay(50); waited += 50 }
+            startInvited(context, inv)
+        }
+    }
+
+    /** Not now (the heads-up's ×, or swiped away). */
+    internal fun declineInvite(context: Context) {
+        val inv = invite ?: return
+        invite = null
+        InviteNotice.cancel(context)
+        Log.i(TAG, "invite declined")
+        send(ConvProtocol.inviteAnswer(inv, "refused", "declined"))
+    }
+
+    /** The desk withdrew it (or ended the conversation): the heads-up goes, nothing is sent. */
+    private fun withdrawInvite() {
+        if (invite == null) return
+        invite = null
+        app?.let { InviteNotice.cancel(it) }
     }
 
     // ---- Wi-Fi: low latency for the life of a conversation ------------------
@@ -484,5 +581,87 @@ object Conversation {
             /** 100 ms of 24 kHz mono s16. */
             const val FRAME_BYTES = RATE / 10 * 2
         }
+    }
+}
+
+/**
+ * The heads-up "Talk to <session> here?" with two icon buttons: × (not now)
+ * and the waveform (Start, rightmost). Icons with their names as content
+ * descriptions, no words on buttons. Start opens [InviteActivity]: a tap on
+ * a notification that opens an activity puts the app in front (Android 14
+ * starts a microphone foreground service only then) and, on a locked phone,
+ * asks for the unlock first, as the tile does.
+ */
+internal object InviteNotice {
+    const val NOTIF_ID = 47
+    const val CH_INVITE = "conv-invite"
+    /** A little under the desk's 90 s: the heads-up never outlives the desk's wait. */
+    private const val TTL_MS = 85_000L
+
+    fun show(context: Context, inv: ConvProtocol.Invite, title: String): Boolean {
+        val mgr = context.getSystemService(android.app.NotificationManager::class.java)
+        if (!mgr.areNotificationsEnabled()) return false
+        if (mgr.getNotificationChannel(CH_INVITE) == null) mgr.createNotificationChannel(
+            android.app.NotificationChannel(
+                CH_INVITE, context.getString(R.string.notif_channel_conv_invite), android.app.NotificationManager.IMPORTANCE_HIGH,
+            ).apply { setShowBadge(false) }
+        )
+        if (mgr.getNotificationChannel(CH_INVITE)?.importance == android.app.NotificationManager.IMPORTANCE_NONE) return false
+        val flags = android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        val start = android.app.PendingIntent.getActivity(
+            context, 40, Intent(context, InviteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags,
+        )
+        val decline = android.app.PendingIntent.getBroadcast(
+            context, 41, Intent(context, InviteDeclineReceiver::class.java), flags,
+        )
+        val label = context.getString(R.string.conv_invite_title, title)
+        fun view() = android.widget.RemoteViews(context.packageName, R.layout.notif_conv_invite).apply {
+            setTextViewText(R.id.invite_title, label)
+            setOnClickPendingIntent(R.id.invite_start, start)
+            setOnClickPendingIntent(R.id.invite_decline, decline)
+            setContentDescription(R.id.invite_start, context.getString(R.string.conv_invite_start_a11y))
+            setContentDescription(R.id.invite_decline, context.getString(R.string.conv_invite_decline_a11y))
+            setInt(R.id.invite_start, "setColorFilter", Notifications.accent)
+        }
+        val public = android.app.Notification.Builder(context, CH_INVITE)
+            .setSmallIcon(R.drawable.ic_stat_waveform)
+            .setContentTitle(context.getString(R.string.conv_invite_public))
+            .build()
+        val n = android.app.Notification.Builder(context, CH_INVITE)
+            .setSmallIcon(R.drawable.ic_stat_waveform)
+            .setColor(Notifications.accent)
+            .setContentTitle(label)
+            .setStyle(android.app.Notification.DecoratedCustomViewStyle())
+            .setCustomContentView(view())
+            .setCustomHeadsUpContentView(view())
+            .setCategory(android.app.Notification.CATEGORY_CALL)
+            .setVisibility(android.app.Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(public)
+            .setDeleteIntent(decline)
+            .setTimeoutAfter(TTL_MS)
+            .setAutoCancel(true)
+            .build()
+        return runCatching { mgr.notify(NOTIF_ID, n); true }.getOrElse { Log.w("Conversation", "invite notice: ${it.message}"); false }
+    }
+
+    fun cancel(context: Context) {
+        context.getSystemService(android.app.NotificationManager::class.java).cancel(NOTIF_ID)
+    }
+}
+
+/** The heads-up's Start. Not exported, no UI: in front for a moment, opens the mic, gone. */
+class InviteActivity : android.app.Activity() {
+    override fun onResume() {
+        super.onResume()
+        // onResume, not onCreate: the app counts as in front once it is resumed.
+        Conversation.acceptInvite(this)
+        finish()
+    }
+}
+
+/** The heads-up's × and its swipe-away: "not now" to the desk. */
+class InviteDeclineReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        Conversation.declineInvite(context)
     }
 }

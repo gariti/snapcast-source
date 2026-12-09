@@ -90,6 +90,19 @@
         <receiver
             android:name=".SayUndoReceiver"
             android:exported="false" />
+        <!-- The desk's conversation invite: the heads-up's Start (in front for a
+             moment, so Android 14 lets it open the mic; asks for the unlock on a
+             locked phone) and its "not now". Not exported. -->
+        <activity
+            android:name=".InviteActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver
+            android:name=".InviteDeclineReceiver"
+            android:exported="false" />
 
         <service
             android:name=".AudioCaptureService"

@@ -16,11 +16,18 @@ package com.lattice.app
  *   desktop sends `{op:"barge"}` (the user talked over the reply: stop playing
  *   it, send nothing back) and `{op:"ended", reason}` (the conversation is
  *   over on the desktop: close the mic, let the goodbye play out).
+ * - Started from the desk (cap `conv-invite`): desktop → phone `{t:"conv",
+ *   op:"invite", mode:"handsfree"|"ptt", b, s}`; the phone answers `{t:"conv",
+ *   op:"invite", state:"waiting"|"started"|"refused", b, s, reason?}` and, on
+ *   started, sends its usual `conv start` naming `b`/`s`. `{op:"ended",
+ *   reason:"desk"}` also withdraws an invite not yet answered.
  */
 object ConvProtocol {
     const val CAP = "conv"
     /** The desktop speaks hands-free conversation (`mode:"handsfree"`, `end`, `barge`, `ended`). */
     const val CAP_HF = "conv-hf"
+    /** The desk may start a conversation here (`conv invite`; the app advertises it, the desk checks it). */
+    const val CAP_INVITE = "conv-invite"
     /** The Agent Session Card App's app id; its window's `tag` is the session name. */
     const val AGENT_SESSION_APP = "agent-session"
 
@@ -86,6 +93,67 @@ object ConvProtocol {
     fun opFrame(op: String): Map<String, Any?> = mapOf("t" to "conv", "op" to op)
 
     fun audioFrame(pcm: ByteArray): Map<String, Any?> = mapOf("t" to "dicta", "d" to pcm)
+
+    // ---- started from the desk (cap `conv-invite`) ------------------------------
+
+    /** The desk asks this phone to listen and speak for session [b]/[s]. */
+    data class Invite(val handsFree: Boolean, val b: String, val s: String) {
+        val key: SessProtocol.Key get() = SessProtocol.Key(b, s)
+        val mode: String get() = if (handsFree) "handsfree" else "ptt"
+    }
+
+    /** `{t:"conv", op:"invite", mode, b, s}` → the invite, or null if it is not a well-formed one. */
+    fun parseInvite(msg: Map<String, Any?>): Invite? {
+        if (msg["t"] != "conv" || msg["op"] != "invite" || msg.containsKey("state")) return null
+        val hf = when (msg["mode"]) { "handsfree" -> true; "ptt" -> false; else -> return null }
+        val b = msg["b"] as? String ?: ""
+        val s = (msg["s"] as? String)?.takeIf { it.isNotBlank() && it.length <= 128 } ?: return null
+        if (b.length > 64) return null
+        return Invite(hf, b, s)
+    }
+
+    /** What the phone does with an invite. */
+    sealed class InviteDecision {
+        /** Start now (the app is in front): answer `started`. */
+        data object Start : InviteDecision()
+        /** It is already this conversation: answer `started`, change nothing. */
+        data object AlreadyOn : InviteDecision()
+        /** Show the heads-up with Start: answer `waiting`. */
+        data object Ask : InviteDecision()
+        /** Answer `refused` with [reason]. */
+        data class Refuse(val reason: String) : InviteDecision()
+    }
+
+    /**
+     * Android 14 will not start a microphone foreground service from the
+     * background, so an invite starts at once only with the app in front
+     * ([foreground]); otherwise the user's tap on the heads-up's Start (an
+     * activity: the app in front again) does it. A conversation already on
+     * with the same session and mode is the invite's answer already; one with
+     * another session asks (Start moves it).
+     */
+    fun decideInvite(
+        inv: Invite, gate: Gate, hfAvailable: Boolean, micAllowed: Boolean, dictating: Boolean,
+        foreground: Boolean, active: Boolean, activeHandsFree: Boolean, activeTarget: SessProtocol.Key?,
+    ): InviteDecision = when {
+        gate != Gate.Ready -> InviteDecision.Refuse("not linked")
+        inv.handsFree && !hfAvailable -> InviteDecision.Refuse("hands-free is not available")
+        !micAllowed -> InviteDecision.Refuse("no microphone permission")
+        dictating -> InviteDecision.Refuse("dictation is using the microphone")
+        active && activeTarget == inv.key && activeHandsFree == inv.handsFree -> InviteDecision.AlreadyOn
+        foreground && !active -> InviteDecision.Start
+        else -> InviteDecision.Ask
+    }
+
+    /** The phone's answer to [inv]. */
+    fun inviteAnswer(inv: Invite, state: String, reason: String? = null): Map<String, Any?> = buildMap {
+        put("t", "conv")
+        put("op", "invite")
+        put("state", state)
+        put("b", inv.b)
+        put("s", inv.s)
+        if (!reason.isNullOrBlank()) put("reason", reason)
+    }
 
     /** What the desktop says the conversation is doing. */
     sealed class State {

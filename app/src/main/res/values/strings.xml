@@ -406,6 +406,11 @@
     <string name="connecting_host">linking · %1$s</string>
     <string name="conversation">conversation</string>
     <string name="conv_hold">Hold the mic to talk</string>
+    <string name="notif_channel_conv_invite">Conversation invites</string>
+    <string name="conv_invite_title">Talk to %1$s here?</string>
+    <string name="conv_invite_public">The desk wants to talk here</string>
+    <string name="conv_invite_start_a11y">Start conversation</string>
+    <string name="conv_invite_decline_a11y">Not now</string>
     <string name="conv_unavailable">Conversation is not available on this link.</string>
     <string name="desk_title">desk</string>
     <string name="detached">The desk let go of this session: %1$s</string>

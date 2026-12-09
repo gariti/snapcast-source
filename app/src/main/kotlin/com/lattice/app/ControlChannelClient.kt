@@ -665,6 +665,8 @@ class ControlChannelClient(
             "conv",
             // Hands-free conversation: mode:"handsfree" / end out, barge / ended in.
             "conv-hf",
+            // The desk may start a conversation here: invite in, invite answers out.
+            "conv-invite",
             // Agent Sessions: sess out, sessr/sesse in (SessProtocol, Sessions).
             "sess",
             // The desk's live theme: theme in (lx/ThemeStore). Nothing goes out.
