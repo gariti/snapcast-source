@@ -15,13 +15,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import com.lattice.app.lx.LxIconButton
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -118,8 +115,9 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
         }
     }
 
-    // The "+" in the top band (C1, C2): the New session field takes the caret,
-    // the keyboard comes up, and the field is brought into view.
+    // The "+" at the left end of the New session field (C1, C2; one place, the
+    // user 2026-12-08): the field takes the caret, the keyboard comes up, and
+    // the field is brought into view.
     val newFocus = remember { FocusRequester() }
     val newIntoView = remember { BringIntoViewRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -137,9 +135,6 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
         caption = AnnotatedString(linked),
         paneName = stringResource(R.string.all_sessions),
         actions = actions, onTurn = onTurn,
-        trailing = {
-            LxIconButton(Icons.Outlined.Add, newLabel, modifier = Modifier.padding(start = lx.u(0.5f))) { newSession() }
-        },
         bottom = {
             status?.let { (t, tone) -> LxStatus(t, tone) }
             dict.failure?.let { LxStatus(it, StatusTone.Error) }
@@ -166,7 +161,11 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
                     }
                 }
             }
-            PromptField(text, { text = it }, newLabel, modifier = Modifier.bringIntoViewRequester(newIntoView), focus = newFocus)
+            PromptField(
+                text, { text = it }, newLabel,
+                leading = { SmallIcon("add", newLabel) { newSession() } },
+                modifier = Modifier.bringIntoViewRequester(newIntoView), focus = newFocus,
+            )
             BandRow(if (dictating && dict.mine) stringResource(R.string.hearing_you) else null) {
                 band.right?.let { b ->
                     when (b) {
