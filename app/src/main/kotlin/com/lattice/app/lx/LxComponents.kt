@@ -784,7 +784,7 @@ fun BoxScope.LxBadge(text: String, alignment: Alignment = Alignment.BottomEnd) {
     ) { LxText(text, Type.caption, lx.roles.accent, maxLines = 1) }
 }
 
-/** The surface a mirror or a terminal draws in: a card-radius box with a hairline edge. */
+/** The surface a terminal draws in: a card-radius box with a hairline edge. */
 @Composable
 fun LxSurface(modifier: Modifier = Modifier, fill: Color = LxTheme.current.roles.ground.copy(alpha = 0.7f), content: @Composable BoxScope.() -> Unit) {
     val lx = LxTheme.current

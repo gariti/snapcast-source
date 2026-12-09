@@ -130,8 +130,7 @@ fun TerminalView(
     Box(
         modifier
             // The surface's own handle: TalkBack announces what this is, and
-            // it is what the on-device gesture test aims a pinch at (the
-            // mirror has one already, as the Image's contentDescription).
+            // it is what the on-device gesture test aims a pinch at.
             .semantics { contentDescription = "agent terminal" }
             .clip(RoundedCornerShape(6.dp))
             .background(Vt.DEFAULT_BG)
@@ -259,8 +258,7 @@ fun TerminalView(
  * One touch vocabulary for the terminal:
  *   vertical drag   scroll through tmux's history (finger down = older)
  *   tap             back to the live tail when scrolled back
- *   swipe ← / →     focus the next / previous desktop window, exactly as on the
- *                   mirror, so the gesture means the same thing in both modes
+ *   swipe ← / →     focus the next / previous desktop window
  *   pinch           text size, from half the width fit to four times it
  *   two-finger drag move the text about once it is too big for the frame
  *
@@ -269,9 +267,7 @@ fun TerminalView(
  * scroll by accident while trying to magnify it is worse than one you cannot
  * magnify at all.
  *
- * A tap deliberately does NOT move the desktop pointer. On the mirror a tap is
- * a click because you are pointing at a picture of a window; here you are
- * reading text, and a stray click into an agent's terminal is not something you
+ * A tap deliberately does NOT move the desktop pointer: you are reading text, and a stray click into an agent's terminal is not something you
  * can take back.
  */
 private fun Modifier.terminalGestures(

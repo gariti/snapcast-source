@@ -53,7 +53,7 @@ fun rememberWebController() = remember { WebController() }
  *
  * What it is NOT: the desktop's browser. This WebView has its own cookie jar,
  * so anything behind a login is signed out here — the card says so, once per
- * site. The mirror is the desktop's own authenticated screen, one chip away.
+ * site.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -114,8 +114,8 @@ fun WebSurface(
     LaunchedEffect(url) {
         if (url != lastAsked) { lastAsked = url; web.loadUrl(url) }
     }
-    // Stop the page's timers while the surface is not live, for the reason
-    // the mirror stops wf-recorder.
+    // Stop the page's timers while the surface is not live: a hidden page
+    // must not keep burning the phone's battery.
     LaunchedEffect(enabled) { if (enabled) web.onResume() else web.onPause() }
 
     // Back is the stage's chain ([BackNav]): the Desk page's view asks [WebController.goBack] first.

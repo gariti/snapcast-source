@@ -68,10 +68,6 @@ fun ImeSink(
         value = pending,
         onValueChange = { typed ->
             if (typed.isEmpty()) return@BasicTextField
-            // The soft keyboard is another window, so the root touch probe
-            // never sees typing; without this the mirror would pause while
-            // you are actively using it.
-            Interaction.touch()
             onText(typed)
             pending = ""
         },
@@ -83,8 +79,8 @@ fun ImeSink(
                 // A field held empty never reports these as a text change.
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (e.key) {
-                    Key.Backspace -> { Interaction.touch(); onBackspace(); true }
-                    Key.Enter -> { Interaction.touch(); onEnter(); true }
+                    Key.Backspace -> { onBackspace(); true }
+                    Key.Enter -> { onEnter(); true }
                     else -> false
                 }
             },

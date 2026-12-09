@@ -518,8 +518,8 @@ class ControlChannelClient(
                     Log.i(TAG, "desktop bridge ${if (up) "up" else "down"}")
                     _bridgeUp.value = up
                 }
-                // Everything the user-session bridge sends: desk / frame / thumbr
-                // / actr / dictr / pcm / mirror / listen. Consumers collect
+                // Everything the user-session bridge sends: desk / actr / dictr
+                // / pcm / listen / term / sess / theme / …. Consumers collect
                 // [messages]; a slow one loses old frames, never the link.
                 else -> messages.tryEmit(msg)
             }
@@ -622,14 +622,14 @@ class ControlChannelClient(
         /**
          * Proto 2 (Lattice, 2026-09-13): same handshake and messages, plus a
          * 256 KiB frame cap once authenticated and the session-class message
-         * types the desktop's lattice-link bridge serves (desk/act/thumb/input/
-         * mirror/dict/listen). Effective proto is min(both), so an older desktop
+         * types the desktop's lattice-link bridge serves (desk/act/input/dict/
+         * listen/term/sess/…). Effective proto is min(both), so an older desktop
          * keeps the 4 KiB cap and never sees them.
          */
         const val PROTO_VERSION = 2L
         /** Cap before authentication and for the whole of a proto-1 link. */
         private const val MAX_FRAME_V1 = 4096
-        /** Cap once a proto-2 link is up (mirror frames, thumbnails, PCM). */
+        /** Cap once a proto-2 link is up (session replays, terminal screens, PCM). */
         private const val MAX_FRAME_V2 = 256 * 1024
         private fun maxFrameFor(proto: Long) = if (proto >= 2) MAX_FRAME_V2 else MAX_FRAME_V1
         private const val NONCE_LEN = 16

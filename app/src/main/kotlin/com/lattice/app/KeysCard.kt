@@ -162,7 +162,7 @@ fun KeysCard(ready: Boolean, termMode: Boolean, focused: Link.Win?) {
     var typing by remember { mutableStateOf(false) }
     var fKeys by remember { mutableStateOf(false) }
 
-    fun send(key: String) { Interaction.touch(); sink.named(key, mods.armed); mods.clear() }
+    fun send(key: String) { sink.named(key, mods.armed); mods.clear() }
 
     LxCard(
         active = true,

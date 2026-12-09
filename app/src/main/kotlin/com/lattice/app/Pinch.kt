@@ -8,11 +8,10 @@ import kotlin.math.hypot
  * The two-finger half of a gesture vocabulary whose one-finger half is already
  * spoken for.
  *
- * Both surfaces the app draws — the mirror's picture and a tmux pane's text —
- * resolve tap, long press, drag and swipe from a single pointer, so pinch
- * cannot come from `detectTransformGestures`: that claims one-finger drags too
- * and would eat the swipe that changes window. Each surface's own
- * `awaitEachGesture` loop watches for a second finger instead and feeds the
+ * The terminal surface (a tmux pane's text) resolves tap, long press, drag
+ * and swipe from a single pointer, so pinch cannot come from
+ * `detectTransformGestures`: that claims one-finger drags too and would eat
+ * the swipe that changes window. The surface's own `awaitEachGesture` loop watches for a second finger instead and feeds the
  * events here.
  *
  * Two rules, both of them things a touchscreen punishes you for getting wrong:

@@ -185,8 +185,8 @@ object CborLite {
     }
 
     private fun Long.toIntChecked(): Int {
-        // Frames are capped at 256 KiB on a proto-2 link (mirror frames and
-        // window thumbnails ride inside one frame), so anything beyond that is
+        // Frames are capped at 256 KiB on a proto-2 link (a session replay
+        // or a terminal screen rides inside one frame), so anything beyond that is
         // corrupt input, not a big message.
         if (this < 0 || this > MAX_LEN) throw CborException("implausible length $this")
         return this.toInt()
