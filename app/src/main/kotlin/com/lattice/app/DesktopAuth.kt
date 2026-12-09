@@ -37,6 +37,9 @@ object DesktopAuth {
      */
     const val KIND_UNLOCK = "unlock"
 
+    /** Agent Sessions on the phone (lattice-link sess.rs `gate`). */
+    const val KIND_SESS = "sess"
+
     data class Challenge(
         val id: String,
         val host: String,
@@ -131,7 +134,19 @@ object DesktopAuth {
                 // `pending` and MainActivity raises the prompt when you open the
                 // app. Every other kind is a live request from something you
                 // just did at the desktop, and still buzzes.
-                if (c.kind != KIND_UNLOCK) AuthNotifications.show(context, c)
+                //
+                // `sess` is asked by THIS app (New session, end, forget): with
+                // the app open, the fingerprint comes up in place. As a
+                // heads-up notification it read as "nothing happened" and its
+                // left-hand Deny answered the launch with "The fingerprint was
+                // not given" (2026-12-09).
+                when {
+                    c.kind == KIND_UNLOCK -> Unit
+                    c.kind == KIND_SESS && MainActivity.foreground ->
+                        runCatching { context.startActivity(AuthPromptActivity.intent(context, c.id)) }
+                            .onFailure { Log.w(TAG, "in-app prompt for ${c.id} failed; notifying", it); AuthNotifications.show(context, c) }
+                    else -> AuthNotifications.show(context, c)
+                }
             }
             "authc" -> {
                 val id = msg["id"] as? String ?: return
