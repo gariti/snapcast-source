@@ -48,6 +48,80 @@ class PairLinkTest {
     @Test fun sameCodeAndHostIsANoOp() {
         val d = PairLinks.decide(link("code=${code.lowercase()}&host=desk.tail.ts.net"), Stored(norm, "desk.tail.ts.net"))
         assertEquals(Decision.NoOp("desk.tail.ts.net"), d)
+        val withLan = PairLinks.decide(link("code=$code&host=desk.tail.ts.net&lan=10.0.0.2,192.168.1.5"),
+            Stored(norm, "desk.tail.ts.net", listOf("192.168.1.5", "10.0.0.2")))
+        assertEquals(Decision.NoOp("desk.tail.ts.net"), withLan)
+    }
+
+    @Test fun sameHostDifferentCodeIsARedReplaceThatSaysTheCodeChanges() {
+        val d = PairLinks.decide(link("code=QRSTUVWXYZ234567&host=desk.tail.ts.net"), Stored(norm, "desk.tail.ts.net"))
+        d as Decision.ConfirmReplace
+        assertTrue(d.sameHost)
+        assertTrue(d.codeChanges)
+        assertFalse(d.lanChanges)
+    }
+
+    @Test fun sameHostAndCodeDifferentLanIsAReplace() {
+        val d = PairLinks.decide(link("code=$code&host=desk.tail.ts.net&lan=192.168.1.9"),
+            Stored(norm, "desk.tail.ts.net", listOf("192.168.1.5")))
+        d as Decision.ConfirmReplace
+        assertTrue(d.sameHost)
+        assertFalse(d.codeChanges)
+        assertTrue(d.lanChanges)
+    }
+
+    @Test fun lanKeepsOnlyPrivateAddressesAndListsTheRest() {
+        val d = PairLinks.decide(
+            link("code=$code&host=desk.tail.ts.net&lan=192.168.1.5,8.8.8.8,10.1.2.3,172.16.0.1,172.32.0.1,169.254.9.9," +
+                "100.64.0.1,100.128.0.1,evil.example.com,fe80%3A%3A1,fd00%3A%3A2,2001%3Adb8%3A%3A1,192.168.1.5"),
+            none,
+        ) as Decision.ConfirmFirst
+        assertEquals(listOf("192.168.1.5", "10.1.2.3", "172.16.0.1", "169.254.9.9", "100.64.0.1", "fe80::1", "fd00::2"), d.link.lan)
+        assertEquals(listOf("8.8.8.8", "172.32.0.1", "100.128.0.1", "evil.example.com", "2001:db8::1"), d.link.ignored)
+        assertEquals(listOf("desk.tail.ts.net") + d.link.lan, d.link.candidates)
+    }
+
+    @Test fun aLinkWhoseOnlyLanIsPublicHasNoHost() {
+        assertEquals(Reason.NoHost, refuse(link("code=$code&lan=8.8.8.8")))
+    }
+
+    @Test fun privateAddressRanges() {
+        for (a in listOf("10.0.0.0", "10.255.255.255", "172.16.0.0", "172.31.255.255", "192.168.0.1", "169.254.0.1",
+            "100.64.0.0", "100.127.255.255", "fc00::", "fdff:ffff::1", "fe80::", "febf::1"))
+            assertTrue(a, PairLinks.privateAddress(a))
+        for (a in listOf("9.255.255.255", "11.0.0.0", "172.15.0.1", "172.32.0.0", "192.169.0.1", "169.253.0.1",
+            "100.63.255.255", "100.128.0.0", "127.0.0.1", "0.0.0.0", "256.1.1.1", "10.0.0", "010.0.0.1.1",
+            "fe00::1", "fec0::1", "2001:db8::1", "::1", "::ffff:10.0.0.1", "fc00:::1", "fc00:1:2:3:4:5:6:7:8", "localhost", "10.0.0.1.nip.io"))
+            assertFalse(a, PairLinks.privateAddress(a))
+    }
+
+    @Test fun aSecondLinkWhileOneIsStagedLeavesTheFirstStagedAndUnchanged() {
+        PairGate.clear()
+        val first = PairLinks.decide(link("code=$code&host=desk.tail.ts.net"), none)
+        val second = PairLinks.decide(link("code=$code&host=evil.example.com"), none)
+        val s1 = PairGate.stage(first)!!
+        assertEquals(null, PairGate.stage(second))
+        assertEquals(s1, PairGate.staged.value)
+        assertTrue(PairGate.busy)
+        // An answer bound to another id applies nothing and leaves the ask up.
+        assertEquals(null, PairGate.take(s1.id + 1))
+        assertEquals(s1, PairGate.staged.value)
+        PairGate.cancel(s1.id + 1)
+        assertEquals(s1, PairGate.staged.value)
+        // The drawn id takes exactly the decision it drew.
+        assertEquals(first, PairGate.take(s1.id))
+        assertEquals(null, PairGate.staged.value)
+        assertEquals(null, PairGate.take(s1.id))
+    }
+
+    @Test fun aRestagedAskHasANewIdSoTheOldAnswerCannotApproveIt() {
+        PairGate.clear()
+        val s1 = PairGate.stage(PairLinks.decide(link("code=$code&host=desk.tail.ts.net"), none))!!
+        val red = PairLinks.decide(link("code=$code&host=desk.tail.ts.net"), Stored("QRSTUVWXYZ234567", "other"))
+        val s2 = PairGate.restage(s1.id, red)!!
+        assertTrue(s2.id != s1.id)
+        assertEquals(null, PairGate.take(s1.id))
+        assertEquals(red, PairGate.take(s2.id))
     }
 
     @Test fun missingOrShortCodeIsRefused() {
@@ -105,6 +179,7 @@ class PairLinkTest {
     @Test fun aStagedPairingGoesStaleAfterTwoMinutesAway() {
         assertFalse(PairGate.isStale(0L, PairGate.STALE_MS))
         assertTrue(PairGate.isStale(0L, PairGate.STALE_MS + 1))
+        PairGate.clear()
         PairGate.stage(Decision.ConfirmFirst(PairLinks.Link(norm, "d", "d", emptyList(), 4905)))
         PairGate.onBackground(1_000L)
         PairGate.onForeground(1_000L + 60_000L)

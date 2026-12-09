@@ -248,12 +248,20 @@ class MainActivity : ComponentActivity() {
         val uri = intent?.data ?: return false
         if (uri.scheme != "lattice" || uri.host != "pair") return false
         dropPairIntent(intent)
+        // A stale ask goes first, whichever of onStart / onNewIntent runs first.
+        PairGate.onForeground(System.currentTimeMillis())
+        // An ask is up: this link is not judged, staged or allowed to touch it.
+        if (PairGate.busy) {
+            setPairStatus(getString(R.string.qr_second_link_ignored), StatusTone.Warn)
+            return true
+        }
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val stored = PairLinks.Stored(prefs.getString(KEY_PSK, "") ?: "", prefs.getString(KEY_HOST, "") ?: "")
+        val stored = PairLinks.Stored(prefs.getString(KEY_PSK, "") ?: "", prefs.getString(KEY_HOST, "") ?: "", LinkHosts.lan(this))
         when (val d = PairLinks.decide(intent.dataString, stored)) {
-            is PairLinks.Decision.Refuse -> { PairGate.clear(); setPairStatus(refusal(d), StatusTone.Error) }
-            is PairLinks.Decision.NoOp -> { PairGate.clear(); setPairStatus(getString(R.string.qr_already_paired, d.host), StatusTone.Ok) }
-            is PairLinks.Decision.ConfirmFirst, is PairLinks.Decision.ConfirmReplace -> PairGate.stage(d)
+            is PairLinks.Decision.Refuse -> setPairStatus(refusal(d), StatusTone.Error)
+            is PairLinks.Decision.NoOp -> setPairStatus(getString(R.string.qr_already_paired, d.host), StatusTone.Ok)
+            is PairLinks.Decision.ConfirmFirst, is PairLinks.Decision.ConfirmReplace ->
+                if (PairGate.stage(d) == null) setPairStatus(getString(R.string.qr_second_link_ignored), StatusTone.Warn)
         }
         PairGate.notice.value = true
         return true

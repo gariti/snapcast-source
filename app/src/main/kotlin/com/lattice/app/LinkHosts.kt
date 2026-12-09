@@ -37,6 +37,11 @@ object LinkHosts {
         return (listOf(primary(context)) + lan).filter { it.isNotBlank() }.distinct()
     }
 
+    /** The LAN addresses learned at pairing, in order. */
+    fun lan(context: Context): List<String> =
+        prefs(context).getString(KEY_LAN_HOSTS, "").orEmpty()
+            .split(',').map { it.trim() }.filter { it.isNotBlank() }
+
     /** Remember the LAN candidates from a QR pair link (replaces the set). */
     fun storeLan(context: Context, hosts: List<String>) {
         prefs(context).edit()

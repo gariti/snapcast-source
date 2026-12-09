@@ -432,27 +432,40 @@ private fun FirstRunCard(app: AppState, modifier: Modifier = Modifier) {
 /**
  * The ask a lattice://pair link stages ([PairGate]). First pairing: a plain
  * ask, Cancel left, Pair lower right. Already paired: the red ask, Keep left
- * (Back and the scrim keep too), Replace in red. Hosts are shown in full, as
- * they will be stored; the title carries them, so TalkBack reads both.
+ * (Back and the scrim keep too), Replace in red. The title carries the hosts
+ * (TalkBack reads both); the body lists every address the phone will dial,
+ * one per line, as stored, and the LAN entries it ignored.
+ *
+ * The answer is bound to the staged id this ask DREW: [PairGate.take] applies
+ * nothing if what is staged is no longer that decision.
  */
 @Composable
 private fun PairAsk(app: AppState) {
     val ctx = LocalContext.current
     val staged by PairGate.staged.collectAsState()
     // Keep drawing the last ask while it fades out.
-    var last by remember { mutableStateOf<PairLinks.Decision?>(null) }
+    var last by remember { mutableStateOf<PairGate.Staged?>(null) }
     LaunchedEffect(staged) { staged?.let { last = it } }
-    val d = staged ?: last
+    val shown = staged ?: last
+    val d = shown?.decision
     val link = when (d) {
         is PairLinks.Decision.ConfirmFirst -> d.link
         is PairLinks.Decision.ConfirmReplace -> d.link
         else -> null
     }
     val replace = d as? PairLinks.Decision.ConfirmReplace
-    val lanNote = link?.lan?.filter { it != link.host }?.takeIf { it.isNotEmpty() }
-        ?.let { "\n\n" + stringResource(R.string.pair_ask_lan, it.joinToString(", ")) } ?: ""
+    val lines = buildList {
+        if (replace?.codeChanges == true) add(stringResource(R.string.pair_ask_code_changes))
+        if (replace?.lanChanges == true) add(stringResource(R.string.pair_ask_lan_changes))
+        if (link != null) {
+            add("")
+            add(stringResource(R.string.pair_ask_dials))
+            link.candidates.forEach { add("  $it") }
+            link.ignored.forEach { add(stringResource(R.string.pair_ask_ignored, it)) }
+        }
+    }.joinToString("\n")
     LxAsk(
-        shown = staged is PairLinks.Decision.ConfirmFirst || staged is PairLinks.Decision.ConfirmReplace,
+        shown = staged?.decision.let { it is PairLinks.Decision.ConfirmFirst || it is PairLinks.Decision.ConfirmReplace },
         title = when {
             replace != null -> stringResource(R.string.pair_ask_replace, replace.oldHost, replace.link.host)
             else -> stringResource(R.string.pair_ask_first, link?.host ?: "")
@@ -460,25 +473,31 @@ private fun PairAsk(app: AppState) {
         body = when {
             replace != null -> stringResource(R.string.pair_ask_replace_body, replace.oldHost, replace.link.host)
             else -> stringResource(R.string.pair_ask_first_body, link?.host ?: "")
-        } + lanNote,
+        } + "\n\n" + lines,
         keep = stringResource(if (replace != null) R.string.keep else R.string.cancel),
         confirm = stringResource(if (replace != null) R.string.replace else R.string.pair),
         danger = replace != null,
-        onKeep = { PairGate.clear() },
+        onKeep = { shown?.let { PairGate.cancel(it.id) } },
         onConfirm = {
-            val l = when (val s = PairGate.staged.value) {
-                is PairLinks.Decision.ConfirmFirst -> s.link
-                is PairLinks.Decision.ConfirmReplace -> s.link
-                else -> null
-            }
+            val drawn = shown ?: return@LxAsk
             // Judge again against what is stored NOW: a code typed meanwhile
-            // turns a first pairing into a replacement, which asks in red.
-            val now = l?.let { PairLinks.decide(it, PairLinks.Stored(app.psk, app.host)) }
+            // turns a first pairing into a replacement, which must ask in red
+            // (a new id, so this tap cannot approve it).
+            val l = when (val dd = drawn.decision) {
+                is PairLinks.Decision.ConfirmFirst -> dd.link
+                is PairLinks.Decision.ConfirmReplace -> dd.link
+                else -> null
+            } ?: return@LxAsk
+            val now = PairLinks.decide(l, PairLinks.Stored(app.psk, app.host, LinkHosts.lan(ctx)))
             when {
-                now is PairLinks.Decision.ConfirmReplace && staged !is PairLinks.Decision.ConfirmReplace -> PairGate.stage(now)
-                now is PairLinks.Decision.NoOp -> PairGate.clear()
-                l != null -> { PairGate.clear(); MainActivity.applyPairLink(ctx, app, l); PairGate.notice.value = true }
-                else -> PairGate.clear()
+                now is PairLinks.Decision.ConfirmReplace && drawn.decision !is PairLinks.Decision.ConfirmReplace ->
+                    PairGate.restage(drawn.id, now)
+                now is PairLinks.Decision.NoOp -> PairGate.cancel(drawn.id)
+                // Applies only if the staged decision is still the one drawn.
+                else -> if (PairGate.take(drawn.id) != null) {
+                    MainActivity.applyPairLink(ctx, app, l)
+                    PairGate.notice.value = true
+                }
             }
         },
     )
