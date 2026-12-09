@@ -232,12 +232,17 @@ fun LxMenu(shown: Boolean, title: String, items: List<MenuItem>, onDismiss: () -
 /**
  * The red ask (C3): a question, what it means, the safe answer on the left
  * and the ONE red answer lower right. Back or the scrim = the safe answer.
+ * [danger] = false is the plain ask: no red, the confirming answer is the
+ * accent Primary lower right, the same safe answer on its left.
  */
 @Composable
-fun LxAsk(shown: Boolean, title: String, body: String, keep: String, confirm: String, onKeep: () -> Unit, onConfirm: () -> Unit) {
+fun LxAsk(
+    shown: Boolean, title: String, body: String, keep: String, confirm: String,
+    onKeep: () -> Unit, onConfirm: () -> Unit, danger: Boolean = true,
+) {
     val lx = LxTheme.current
     BackHandler(enabled = shown, onBack = onKeep)
-    LxOverlay(shown, onKeep, rim = lx.roles.confirm) {
+    LxOverlay(shown, onKeep, rim = if (danger) lx.roles.confirm else null) {
         Column(Modifier.fillMaxWidth().semantics { paneTitle = title }) {
             LxText(title, Type.heading, maxLines = 3)
             Spacer(Modifier.height(lx.u(0.4f)))
@@ -245,7 +250,8 @@ fun LxAsk(shown: Boolean, title: String, body: String, keep: String, confirm: St
             Spacer(Modifier.height(lx.u(1f)))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(lx.u(0.6f), Alignment.End)) {
                 LxButton(keep, onClick = onKeep)
-                LxButton(confirm, ButtonKind.Danger, armed = true, onClick = onConfirm)
+                if (danger) LxButton(confirm, ButtonKind.Danger, armed = true, onClick = onConfirm)
+                else LxButton(confirm, ButtonKind.Primary, onClick = onConfirm)
             }
         }
     }

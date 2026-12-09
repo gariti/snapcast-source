@@ -219,7 +219,7 @@ fun PairingCard(app: AppState, linkedSince: Long) {
                 LxRow(stringResource(R.string.pair_again), stringResource(R.string.pair_again_meta), icon = Icons.Filled.QrCodeScanner, chevron = true) { openScanner(ctx) }
                 LxDivider()
                 LxRow(stringResource(R.string.type_a_code), stringResource(R.string.type_a_code_meta), icon = Icons.Filled.Keyboard, chevron = true) { typing = true }
-                qrStatus?.let { LxStatus(it, if (it.startsWith("Paired")) StatusTone.Ok else StatusTone.Info) }
+                qrStatus?.let { (text, tone) -> LxStatus(text, tone) }
             }
             if (typing) {
                 Spacer(Modifier.height(lx.u(0.6f)))

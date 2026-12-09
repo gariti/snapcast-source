@@ -22,7 +22,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.lattice.app.lx.StatusTone
 
 private const val PREFS_NAME = Prefs.FILE
 private const val KEY_SLOT = "slot_index"
@@ -84,9 +86,11 @@ class MainActivity : ComponentActivity() {
         // screen ("so the desktop can ask for your fingerprint"), not here.
 
         // QR device flow: a lattice://pair deep link (scanned with the stock
-        // camera) lands here on cold start. Must run BEFORE the prefs reads
-        // below so the freshly stored code/host seed the UI's initial values.
-        handlePairIntent(intent)
+        // camera) lands here on cold start. It only STAGES a pairing; the ask
+        // drawn by LatticeApp applies it. Not on a restore or a launch from
+        // Recents: those carry the original link again and must not re-ask.
+        val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromHistory) stagePairIntent(intent) else dropPairIntent(intent)
 
         com.lattice.app.lx.ThemeStore.init(this)
         Drafts.load(this, Link.sessions)
@@ -135,6 +139,16 @@ class MainActivity : ComponentActivity() {
                 LatticeApp(appState)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        PairGate.onForeground(System.currentTimeMillis())
+    }
+
+    override fun onStop() {
+        super.onStop()
+        PairGate.onBackground(System.currentTimeMillis())
     }
 
     override fun onResume() {
@@ -192,9 +206,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Warm path: app already open when the QR was scanned. Store + verify,
-        // then recreate so the Compose fields re-seed from the new prefs.
-        if (handlePairIntent(intent)) { recreate(); return }
+        // Warm path: app already open when the QR was scanned. Stage it; the
+        // ask applies it through AppState, so nothing needs a recreate.
+        if (stagePairIntent(intent)) return
         takeOpenRequest(intent)
     }
 
@@ -223,76 +237,40 @@ class MainActivity : ComponentActivity() {
 
 
     /**
-     * QR device flow: parse lattice://pair?v=1&code=…&host=<magicdns>&lan=<ip>
-     * (rendered by the desktop pairing script). Synchronously
-     * stores the pairing code + a provisional host, then asynchronously proves
-     * each candidate host via the 4905 HMAC challenge-response and keeps the
-     * first that answers — tailnet name preferred, LAN fallback. Returns true
-     * if the intent was a pair link.
+     * A lattice://pair link, from ANY app or web page (the filter is exported
+     * and BROWSABLE). It never writes the pairing: [PairLinks.decide] judges it
+     * against what is stored, a refusal or a no-op becomes the status line, and
+     * an acceptable link is STAGED in [PairGate] for LatticeApp's ask. The
+     * intent is replaced either way so a recreate does not replay it. Returns
+     * true if the intent was a pair link.
      */
-    private fun handlePairIntent(intent: Intent?): Boolean {
+    private fun stagePairIntent(intent: Intent?): Boolean {
         val uri = intent?.data ?: return false
         if (uri.scheme != "lattice" || uri.host != "pair") return false
-
-        val code = PairingCrypto.normalize(uri.getQueryParameter("code") ?: "")
-        if (code.isEmpty()) {
-            _pairStatus.value = getString(R.string.qr_missing_code)
-            return true
-        }
-        val tsHost = uri.getQueryParameter("host")?.trim() ?: ""
-        // `lan` may be a comma-separated list (multi-homed desktop, e.g.
-        // wired + wifi) — try each in order.
-        val lanHosts = (uri.getQueryParameter("lan") ?: "")
-            .split(',').map { it.trim() }.filter { it.isNotBlank() }
-        val vrfyPort = uri.getQueryParameter("vrfy")?.toIntOrNull() ?: DEFAULT_VRFY_PORT
-
+        dropPairIntent(intent)
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val provisional = tsHost.ifBlank { lanHosts.firstOrNull() ?: "" }
-        prefs.edit().apply {
-            putString(KEY_PSK, code)
-            if (provisional.isNotBlank()) putString(KEY_HOST, provisional)
-            apply()
+        val stored = PairLinks.Stored(prefs.getString(KEY_PSK, "") ?: "", prefs.getString(KEY_HOST, "") ?: "")
+        when (val d = PairLinks.decide(intent.dataString, stored)) {
+            is PairLinks.Decision.Refuse -> { PairGate.clear(); setPairStatus(refusal(d), StatusTone.Error) }
+            is PairLinks.Decision.NoOp -> { PairGate.clear(); setPairStatus(getString(R.string.qr_already_paired, d.host), StatusTone.Ok) }
+            is PairLinks.Decision.ConfirmFirst, is PairLinks.Decision.ConfirmReplace -> PairGate.stage(d)
         }
-        // Keep the LAN addresses too, don't just verify and discard them: the
-        // control channel races them against the tailnet name on every
-        // reconnect, which is what keeps the link alive at home when the tunnel
-        // drops. The primary stays the tailnet name — it is the one that also
-        // works away from home.
-        LinkHosts.storeLan(this, lanHosts)
-        _pairStatus.value = getString(R.string.qr_verifying)
-
-        val appCtx = applicationContext
-        val candidates = (listOf(tsHost) + lanHosts).filter { it.isNotBlank() }.distinct()
-        // Process-level scope: survives the recreate() on the warm path.
-        pairScope.launch {
-            var chosen: String? = null
-            for (c in candidates) {
-                if (PairingVerifier.verify(c, vrfyPort, code)) {
-                    chosen = c
-                    break
-                }
-            }
-            if (chosen != null) {
-                // Only fall back to storing the LAN winner as the primary when
-                // there is no tailnet name at all. Otherwise the tailnet name
-                // stays primary even if it didn't answer just now (the tunnel
-                // may simply be down) — it is the address that works away from
-                // home, and the LAN winner is already a raced candidate.
-                if (tsHost.isBlank()) prefs.edit().putString(KEY_HOST, chosen).apply()
-                val via = if (chosen == tsHost) "Tailscale" else "LAN"
-                _pairStatus.value = appCtx.getString(R.string.qr_paired, Names.host(chosen), via)
-                // Bounce the beacon so it picks up the new host + code now.
-                if (MediaSessionListener.isAccessGranted(appCtx)) {
-                    MediaSessionBeaconService.stop(appCtx)
-                    MediaSessionBeaconService.start(appCtx)
-                }
-            } else if (provisional.isNotBlank()) {
-                _pairStatus.value = appCtx.getString(R.string.qr_no_answer, Names.host(provisional))
-            } else {
-                _pairStatus.value = appCtx.getString(R.string.qr_no_host)
-            }
-        }
+        PairGate.notice.value = true
         return true
+    }
+
+    private fun refusal(d: PairLinks.Decision.Refuse): String = when (d.reason) {
+        PairLinks.Reason.MissingCode -> getString(R.string.qr_missing_code)
+        PairLinks.Reason.BadCode -> getString(R.string.qr_bad_code)
+        PairLinks.Reason.NoHost -> getString(R.string.qr_refused_no_host)
+        PairLinks.Reason.BadHost -> getString(R.string.qr_bad_host)
+        PairLinks.Reason.BadPort -> getString(R.string.qr_bad_port)
+        PairLinks.Reason.NotPairLink -> getString(R.string.qr_bad_link)
+    }
+
+    private fun dropPairIntent(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "lattice") setIntent(Intent(this, MainActivity::class.java))
     }
 
     private fun startCapture(host: String, port: Int, mode: String) {
@@ -322,8 +300,55 @@ class MainActivity : ComponentActivity() {
         @Volatile var foreground = false
             private set
 
-        // Latest QR-pairing outcome, shown by DiscoveryCard.
-        private val _pairStatus = MutableStateFlow<String?>(null)
-        val pairStatus: StateFlow<String?> = _pairStatus.asStateFlow()
+        // Latest QR-pairing outcome, shown by the pairing card and the first-run card.
+        private val _pairStatus = MutableStateFlow<Pair<String, StatusTone>?>(null)
+        val pairStatus: StateFlow<Pair<String, StatusTone>?> = _pairStatus.asStateFlow()
+        fun setPairStatus(text: String, tone: StatusTone) { _pairStatus.value = text to tone }
+
+        /**
+         * The person said yes to a staged link: store the code + the
+         * provisional host through [app] (prefs and the UI at once), keep the
+         * LAN addresses, then prove each candidate via the 4905 HMAC
+         * challenge-response — tailnet name preferred, LAN fallback.
+         */
+        fun applyPairLink(ctx: Context, app: AppState, link: PairLinks.Link) {
+            val appCtx = ctx.applicationContext
+            app.psk = link.code; app.onPskChange(link.code)
+            app.host = link.host; app.onHostChange(link.host)
+            // Keep the LAN addresses too, don't just verify and discard them: the
+            // control channel races them against the tailnet name on every
+            // reconnect, which is what keeps the link alive at home when the tunnel
+            // drops. The primary stays the tailnet name — it is the one that also
+            // works away from home.
+            LinkHosts.storeLan(appCtx, link.lan)
+            setPairStatus(appCtx.getString(R.string.qr_verifying), StatusTone.Info)
+            // Process-level scope: survives a recreate.
+            pairScope.launch {
+                var chosen: String? = null
+                for (c in link.candidates) {
+                    if (PairingVerifier.verify(c, link.vrfyPort, link.code)) { chosen = c; break }
+                }
+                if (chosen != null) {
+                    // Only fall back to storing the LAN winner as the primary when
+                    // there is no tailnet name at all. Otherwise the tailnet name
+                    // stays primary even if it didn't answer just now (the tunnel
+                    // may simply be down) — it is the address that works away from
+                    // home, and the LAN winner is already a raced candidate.
+                    if (link.tailnetHost.isEmpty() && chosen != link.host) {
+                        withContext(Dispatchers.Main) { app.host = chosen; app.onHostChange(chosen) }
+                    }
+                    val via = if (chosen == link.tailnetHost) "Tailscale" else "LAN"
+                    setPairStatus(appCtx.getString(R.string.qr_paired, Names.host(chosen), via), StatusTone.Ok)
+                } else {
+                    setPairStatus(appCtx.getString(R.string.qr_no_answer, Names.host(link.host)), StatusTone.Warn)
+                }
+                // Bounce the beacon either way: it picks up the new host + code
+                // now, and the link to the old desktop ends as the ask said.
+                if (MediaSessionListener.isAccessGranted(appCtx)) {
+                    MediaSessionBeaconService.stop(appCtx)
+                    MediaSessionBeaconService.start(appCtx)
+                }
+            }
+        }
     }
 }

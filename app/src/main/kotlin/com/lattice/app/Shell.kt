@@ -68,6 +68,7 @@ import com.lattice.app.lx.LxCard
 import com.lattice.app.lx.LxEmptyState
 import com.lattice.app.lx.LxHints
 import com.lattice.app.lx.LxStage
+import com.lattice.app.lx.LxAsk
 import com.lattice.app.lx.LxStatus
 import com.lattice.app.lx.LxText
 import com.lattice.app.lx.LxTheme
@@ -116,6 +117,12 @@ fun LatticeApp(app: AppState) {
         if (ready) linkedSince = now else lostSince = now
     }
     val paired = app.psk.isNotBlank()
+    // A pair link's outcome (refused, already paired, checking…) is the pairing
+    // card's status line: a paired app opens that card so the line is seen.
+    val notice by PairGate.notice.collectAsState()
+    LaunchedEffect(notice) {
+        if (notice) { PairGate.notice.value = false; if (paired) { sheet = Sheet.Pairing; windowId = null } }
+    }
 
     Box(Modifier.fillMaxSize().lxBackdrop()) {
         when {
@@ -156,6 +163,9 @@ fun LatticeApp(app: AppState) {
                 }
             }
         }
+
+        // A lattice://pair link asks here, over everything; nothing is stored until the answer.
+        PairAsk(app)
     }
 }
 
@@ -399,6 +409,8 @@ private fun FirstRunCard(app: AppState, modifier: Modifier = Modifier) {
                 Spacer(Modifier.height(lx.u(0.8f)))
                 PairingDialog(app, pairing, enabled = !pairing.searching)
             }
+            val qrStatus by MainActivity.pairStatus.collectAsState()
+            if (!typing) qrStatus?.let { (text, tone) -> LxStatus(text, tone) }
             Spacer(Modifier.weight(1f))
         },
         bottom = {
@@ -412,6 +424,61 @@ private fun FirstRunCard(app: AppState, modifier: Modifier = Modifier) {
                 Spacer(Modifier.weight(1f))
                 LxButton(stringResource(R.string.type_the_code)) { typing = true }
                 LxButton(stringResource(R.string.scan), ButtonKind.Primary, icon = Icons.Filled.QrCodeScanner) { openScanner(ctx) }
+            }
+        },
+    )
+}
+
+/**
+ * The ask a lattice://pair link stages ([PairGate]). First pairing: a plain
+ * ask, Cancel left, Pair lower right. Already paired: the red ask, Keep left
+ * (Back and the scrim keep too), Replace in red. Hosts are shown in full, as
+ * they will be stored; the title carries them, so TalkBack reads both.
+ */
+@Composable
+private fun PairAsk(app: AppState) {
+    val ctx = LocalContext.current
+    val staged by PairGate.staged.collectAsState()
+    // Keep drawing the last ask while it fades out.
+    var last by remember { mutableStateOf<PairLinks.Decision?>(null) }
+    LaunchedEffect(staged) { staged?.let { last = it } }
+    val d = staged ?: last
+    val link = when (d) {
+        is PairLinks.Decision.ConfirmFirst -> d.link
+        is PairLinks.Decision.ConfirmReplace -> d.link
+        else -> null
+    }
+    val replace = d as? PairLinks.Decision.ConfirmReplace
+    val lanNote = link?.lan?.filter { it != link.host }?.takeIf { it.isNotEmpty() }
+        ?.let { "\n\n" + stringResource(R.string.pair_ask_lan, it.joinToString(", ")) } ?: ""
+    LxAsk(
+        shown = staged is PairLinks.Decision.ConfirmFirst || staged is PairLinks.Decision.ConfirmReplace,
+        title = when {
+            replace != null -> stringResource(R.string.pair_ask_replace, replace.oldHost, replace.link.host)
+            else -> stringResource(R.string.pair_ask_first, link?.host ?: "")
+        },
+        body = when {
+            replace != null -> stringResource(R.string.pair_ask_replace_body, replace.oldHost, replace.link.host)
+            else -> stringResource(R.string.pair_ask_first_body, link?.host ?: "")
+        } + lanNote,
+        keep = stringResource(if (replace != null) R.string.keep else R.string.cancel),
+        confirm = stringResource(if (replace != null) R.string.replace else R.string.pair),
+        danger = replace != null,
+        onKeep = { PairGate.clear() },
+        onConfirm = {
+            val l = when (val s = PairGate.staged.value) {
+                is PairLinks.Decision.ConfirmFirst -> s.link
+                is PairLinks.Decision.ConfirmReplace -> s.link
+                else -> null
+            }
+            // Judge again against what is stored NOW: a code typed meanwhile
+            // turns a first pairing into a replacement, which asks in red.
+            val now = l?.let { PairLinks.decide(it, PairLinks.Stored(app.psk, app.host)) }
+            when {
+                now is PairLinks.Decision.ConfirmReplace && staged !is PairLinks.Decision.ConfirmReplace -> PairGate.stage(now)
+                now is PairLinks.Decision.NoOp -> PairGate.clear()
+                l != null -> { PairGate.clear(); MainActivity.applyPairLink(ctx, app, l); PairGate.notice.value = true }
+                else -> PairGate.clear()
             }
         },
     )

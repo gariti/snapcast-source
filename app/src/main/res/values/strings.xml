@@ -48,7 +48,19 @@
     <string name="qr_verifying">Scanned · checking with the desktop…</string>
     <string name="qr_paired">Paired with %1$s (%2$s)</string>
     <string name="qr_no_answer">Code saved, but %1$s did not answer. Is it awake and on the same network?</string>
-    <string name="qr_no_host">Code saved. The code had no address; type one.</string>
+    <string name="qr_already_paired">Already paired with %1$s</string>
+    <string name="qr_bad_code">Refused: that link\'s pairing key is too short; make a new code on the desktop.</string>
+    <string name="qr_refused_no_host">Refused: that link names no desktop address. Nothing changed.</string>
+    <string name="qr_bad_host">Refused: that link\'s address has spaces or characters an address cannot hold. Nothing changed.</string>
+    <string name="qr_bad_port">Refused: that link\'s check port is not a port number. Nothing changed.</string>
+    <string name="qr_bad_link">Refused: that is not a pairing link. Nothing changed.</string>
+    <string name="pair_ask_first">Pair with %1$s?</string>
+    <string name="pair_ask_first_body">This phone will send its sound, notifications and agent-session control to %1$s. Pair only with a code you just scanned from your own desktop.</string>
+    <string name="pair_ask_replace">Replace the link to %1$s with %2$s?</string>
+    <string name="pair_ask_replace_body">The link to %1$s will stop working, and this phone will send its sound, notifications and agent-session control to %2$s instead. Replace only with a code you just scanned from your own desktop.</string>
+    <string name="pair_ask_lan">Also tried on the local network: %1$s</string>
+    <string name="pair">Pair</string>
+    <string name="replace">Replace</string>
     <string name="qr_missing_code">That code is missing its pairing key; make a new one on the desktop.</string>
 
     <!-- the canvas card -->
