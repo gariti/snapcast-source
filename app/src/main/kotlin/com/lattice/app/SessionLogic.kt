@@ -73,6 +73,17 @@ object SessionLogic {
     // ---- what needs you ---------------------------------------------------------
 
     /** The open question or form, if any: the newest unanswered one. */
+    /**
+     * The agent's own label for an ask's Yes, for the caption "Yes runs: …"
+     * only (never the button: the agent writes it). Null when absent or
+     * just "Yes"; one line, capped at 60 characters with an ellipsis.
+     */
+    fun yesRuns(label: String?): String? {
+        val t = label?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        if (t.isEmpty() || t.equals("yes", ignoreCase = true)) return null
+        return if (t.length <= 60) t else t.take(59).trimEnd() + "…"
+    }
+
     fun pendingAsk(items: List<Pair<Long, Item>>): Pair<Long, Item>? =
         items.lastOrNull { (_, it) -> (it.kind == Kind.Question || it.kind == Kind.Form) && it.answered == null }
 

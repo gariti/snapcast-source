@@ -393,9 +393,12 @@ private fun AskPanel(key: Key, seq: Long, item: Item, say: (SessProtocol.Reply) 
 
 /**
  * The agent's `agent-ask` questions (the desk card's Yes / Later row), above
- * the prompt: what it wants in plain words, why under it, Later on the left,
- * Yes (or the asker's own label) lower right in the accent. An answered one
- * leaves at once; `askGone` takes it away when the desk answered it.
+ * the prompt: a fixed "The agent asks" label, the agent's title and question
+ * in plain words, why under it, Later on the left, Yes lower right in the
+ * accent. Both button words are fixed: the agent's own Yes label is only a
+ * caption ("Yes runs: …", capped), so an agent cannot dress Yes up as
+ * "Later" or "Cancel". An answered one leaves at once; `askGone` takes it
+ * away when the desk answered it.
  */
 @Composable
 private fun AgentAsks(sk: Key, asks: List<SessProtocol.Ask>, say: (SessProtocol.Reply) -> Unit) {
@@ -411,15 +414,17 @@ private fun AgentAsks(sk: Key, asks: List<SessProtocol.Ask>, say: (SessProtocol.
                 store.answerAsk(sk, a.key, word) { r -> sending = sending - a.key; say(r) }
             }
             Column(Modifier.fillMaxWidth().padding(top = lx.u(0.5f)).semantics { liveRegion = LiveRegionMode.Polite }) {
-                LxText(a.title ?: stringResource(R.string.agent_asks), Type.label, lx.roles.accent, maxLines = 1)
+                LxText(stringResource(R.string.agent_asks), Type.label, lx.roles.accent, maxLines = 1)
+                a.title?.let { LxText(it, Type.body, lx.ink2, maxLines = 2) }
                 LxText(a.what, Type.heading, maxLines = 4)
                 a.why?.let { LxText(it, Type.caption, lx.ink2, maxLines = 6) }
+                SessionLogic.yesRuns(a.yes)?.let { LxText(stringResource(R.string.ask_yes_runs, it), Type.caption, lx.ink2, maxLines = 2) }
                 Row(Modifier.fillMaxWidth().padding(top = lx.u(0.6f)), horizontalArrangement = Arrangement.spacedBy(lx.u(0.5f), Alignment.End)) {
                     LxButton(
                         stringResource(R.string.ask_later), icon = symbol("schedule"), enabled = !busy,
                         contentDescription = stringResource(R.string.ask_later_caption),
                     ) { answer("later") }
-                    LxButton(a.yes ?: stringResource(R.string.ask_yes), ButtonKind.Primary, icon = symbol("check"), enabled = !busy) { answer("yes") }
+                    LxButton(stringResource(R.string.ask_yes), ButtonKind.Primary, icon = symbol("check"), enabled = !busy) { answer("yes") }
                 }
             }
         }

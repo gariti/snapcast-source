@@ -476,6 +476,7 @@
     <!-- An agent-ask question on the session page: Later (left) · Yes (right). -->
     <string name="agent_asks">The agent asks</string>
     <string name="ask_yes">Yes</string>
+    <string name="ask_yes_runs">Yes runs: %1$s</string>
     <string name="ask_later">Later</string>
     <string name="ask_later_caption">Later: say no for now</string>
     <string name="asks_you">asks you</string>

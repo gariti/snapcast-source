@@ -64,6 +64,17 @@ class SessionLogicTest {
 
     private fun item(vararg kv: Pair<String, Any?>) = Item(mapOf(*kv))
 
+    @Test fun yesLabelIsOnlyACappedCaption() {
+        assertNull(SessionLogic.yesRuns(null))
+        assertNull(SessionLogic.yesRuns("  "))
+        assertNull(SessionLogic.yesRuns("Yes"))
+        assertEquals("Later", SessionLogic.yesRuns("Later"))   // shown as "Yes runs: Later", never on the button
+        assertEquals("Restart it now", SessionLogic.yesRuns(" Restart\n it   now "))
+        val long = SessionLogic.yesRuns("x".repeat(200))!!
+        assertEquals(60, long.length)
+        assertTrue(long.endsWith("…"))
+    }
+
     @Test fun pendingAskIsTheNewestUnanswered() {
         val items = listOf(
             1L to item("kind" to "question", "id" to "q1", "answered" to "allow_once"),
