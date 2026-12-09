@@ -72,7 +72,7 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
 
     fun say(r: SessProtocol.Reply) {
         status = if (r.ok) null else when (r.err) {
-            Err.Auth -> ctx.getString(R.string.auth_not_given) to StatusTone.Warn
+            Err.Auth -> (r.msg?.takeIf { it.isNotBlank() } ?: ctx.getString(R.string.auth_not_given)) to StatusTone.Warn
             else -> (r.msg ?: r.errCode ?: ctx.getString(R.string.sess_failed)) to StatusTone.Error
         }
     }
