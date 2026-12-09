@@ -1,0 +1,198 @@
+package com.lattice.app
+
+import com.lattice.app.SessProtocol.Broker
+import com.lattice.app.SessProtocol.FieldOption
+import com.lattice.app.SessProtocol.FormField
+import com.lattice.app.SessProtocol.Item
+import com.lattice.app.SessProtocol.Key
+import com.lattice.app.SessProtocol.QuestionOption
+import com.lattice.app.SessionLogic.Band
+import com.lattice.app.SessionLogic.Btn
+import com.lattice.app.SessionLogic.ListRow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SessionLogicTest {
+    // ---- the bottom band ----
+
+    @Test fun lowerRightFollowsTheFieldAndTheTurn() {
+        assertEquals(Band(Btn.Dictate, Btn.Converse), SessionLogic.band(fieldEmpty = true, state = "ready", voice = true, dictating = false))
+        assertEquals(Band(Btn.Send, Btn.Converse), SessionLogic.band(false, "ready", true, false))
+        assertEquals(Band(Btn.Stop, Btn.Converse), SessionLogic.band(true, "writing", true, false))
+        assertEquals(Band(Btn.Send, Btn.Stop), SessionLogic.band(false, "writing", true, false))
+    }
+
+    @Test fun dictatingLightsDictateAlone() {
+        assertEquals(Band(Btn.Dictate, null, rightLive = true), SessionLogic.band(false, "writing", true, true))
+    }
+
+    @Test fun voiceOffSaysSoAndDropsConverse() {
+        assertEquals(Band(Btn.VoiceOff, null), SessionLogic.band(true, "ready", false, false))
+        assertEquals(Band(Btn.Send, null), SessionLogic.band(false, "ready", false, false))
+        assertEquals(Band(Btn.Stop, null), SessionLogic.band(true, "writing", false, false))
+    }
+
+    @Test fun everyBandStateHasItsIconAndWords() {
+        fun icons(b: Band) = listOf(b.left, b.right).map { it?.let { x -> x.icon to x.description } }
+        assertEquals(listOf("graphic_eq" to "Start conversation", "mic" to "Dictate"), icons(SessionLogic.band(true, "ready", true, false)))
+        assertEquals(listOf("graphic_eq" to "Start conversation", "arrow_upward" to "Send"), icons(SessionLogic.band(false, "ready", true, false)))
+        assertEquals(listOf("graphic_eq" to "Start conversation", "stop" to "Stop the agent"), icons(SessionLogic.band(true, "writing", true, false)))
+        assertEquals(listOf("stop" to "Stop the agent", "arrow_upward" to "Send"), icons(SessionLogic.band(false, "writing", true, false)))
+        assertEquals(listOf(null, "mic" to "Dictate"), icons(SessionLogic.band(true, "ready", true, true)))
+        assertTrue(SessionLogic.band(true, "ready", true, true).rightLive)
+        // Voice off is words, not a picture.
+        assertEquals(listOf(null, null to "Voice is off on the desk"), icons(SessionLogic.band(true, "ready", false, false)))
+        // The conversation strip: the same waveform, lit, ends it.
+        val conv = SessionLogic.convBand()
+        assertEquals(listOf(null, "graphic_eq" to "End conversation"), icons(conv))
+        assertTrue(conv.rightLive)
+        assertEquals("add_photo_alternate" to "Add a picture", SessionLogic.Btn.AddPicture.let { it.icon to it.description })
+    }
+
+    @Test fun theListBandStartsWithTheArrow() {
+        assertEquals(Band(Btn.Dictate, null), SessionLogic.listBand(true, true, false))
+        assertEquals(Band(Btn.Start, null), SessionLogic.listBand(false, true, false))
+        assertEquals("arrow_upward" to "Start session", Btn.Start.icon to Btn.Start.description)
+        assertEquals(Band(null, null), SessionLogic.listBand(true, false, false))
+        assertEquals(Band(Btn.Dictate, null, rightLive = true), SessionLogic.listBand(false, true, true))
+    }
+
+    // ---- needs you ----
+
+    private fun item(vararg kv: Pair<String, Any?>) = Item(mapOf(*kv))
+
+    @Test fun pendingAskIsTheNewestUnanswered() {
+        val items = listOf(
+            1L to item("kind" to "question", "id" to "q1", "answered" to "allow_once"),
+            2L to item("kind" to "form", "id" to "f1"),
+            3L to item("kind" to "agent", "text" to "hi"),
+        )
+        assertEquals("f1", SessionLogic.pendingAsk(items)?.second?.id)
+        assertNull(SessionLogic.pendingAsk(items.take(1)))
+    }
+
+    @Test fun allowOnceEndsUpLowerRight() {
+        val opts = listOf(
+            QuestionOption("a", "Allow once", "allow_once"), QuestionOption("r", "Reject", "reject_once"),
+            QuestionOption("w", "Always", "allow_always"),
+        )
+        assertEquals(listOf("r", "w", "a"), SessionLogic.questionButtons(opts).map { it.id })
+    }
+
+    // ---- a form ----
+
+    private fun choice(key: String, required: Boolean = true, other: String? = null) = FormField(
+        key, "choice", "Pick $key", null, required,
+        listOf(FieldOption("x", "X", null, null), FieldOption("y", "Y", null, null)), other, null,
+    )
+
+    @Test fun stepsOneQuestionAtATime() {
+        var f = SessionLogic.FormSteps(listOf(choice("question_0", other = "question_0_custom"), choice("question_1")))
+        assertEquals("question_0", f.current?.key)
+        assertFalse(f.canNext)
+        assertFalse(f.isLast)
+        f = f.pick("x").pick("y")                   // single choice: the last pick wins
+        assertTrue(f.picked("y")); assertFalse(f.picked("x"))
+        assertTrue(f.canNext)
+        f = f.next()
+        assertTrue(f.isLast)
+        f = f.typeOther("z")                        // no otherKey on this field: Other text alone answers it
+        assertTrue(f.canNext)
+        f = f.next()
+        assertTrue(f.done)
+        assertEquals(mapOf("question_0" to "y"), f.content())
+        assertEquals("accept", f.action())
+    }
+
+    @Test fun otherTextGoesUnderOtherKey() {
+        val f = SessionLogic.FormSteps(listOf(choice("q", other = "q_custom"))).pick("x").typeOther("more")
+        assertEquals(mapOf("q" to "x", "q_custom" to "more"), f.content())
+    }
+
+    @Test fun multiTogglesAndSkipDrops() {
+        val multi = FormField("m", "multi", null, null, false, listOf(FieldOption("a", "A", null, null), FieldOption("b", "B", null, null)), null, null)
+        var f = SessionLogic.FormSteps(listOf(multi, choice("c", required = false)))
+        f = f.pick("a").pick("b").pick("a")
+        assertEquals(mapOf("m" to listOf("b")), f.content())
+        f = f.next().pick("x").skip()
+        assertTrue(f.done)
+        assertEquals(mapOf("m" to listOf("b")), f.content())
+    }
+
+    @Test fun skippingEverythingDeclines() {
+        val f = SessionLogic.FormSteps(listOf(choice("a", required = false))).skip()
+        assertEquals("decline", f.action())
+    }
+
+    @Test fun textNumberAndBoolean() {
+        val f = SessionLogic.FormSteps(listOf(
+            FormField("n", "number", null, null, true, emptyList(), null, null),
+            FormField("t", "text", null, null, true, emptyList(), null, null),
+        ))
+        assertEquals(mapOf("n" to 42L, "t" to "hi"), f.typeText("42").next().typeText("hi").content())
+        assertEquals(1, f.back().index + 1)
+    }
+
+    // ---- the list ----
+
+    private fun s(b: String, n: String, state: String, at: Long) =
+        SessProtocol.parseSession(b, mapOf("session" to n, "title" to n, "state" to state, "at" to at))
+
+    @Test fun groupsByBrokerAwakeFirstSleepersFolded() {
+        val brokers = listOf(
+            Broker("", "framework", true, null, listOf(
+                s("", "ready1", "ready", 50), s("", "write", "writing", 10), s("", "need", "needs-you", 5),
+                s("", "z1", "stopped", 100), s("", "z2", "ended", 300), s("", "z3", "stopped", 200), s("", "z4", "failed", 1),
+            )),
+            Broker("v3", "v3", true, null, listOf(s("v3", "a", "ready", 1))),
+            Broker("home-services", "home-services", false, "no socket", emptyList()),
+        )
+        val rows = SessionLogic.listRows(brokers, emptySet())
+        val names = rows.map {
+            when (it) {
+                is ListRow.Heading -> "#${it.host}:${it.count}:${it.ok}"
+                is ListRow.Row -> (if (it.dim) "~" else "") + it.session.name
+                is ListRow.Folded -> "+${it.count}"
+            }
+        }
+        assertEquals(listOf("#framework:7:true", "need", "write", "ready1", "~z2", "~z3", "+2", "#v3:1:true", "a", "#home-services:0:false"), names)
+
+        val open = SessionLogic.listRows(brokers, setOf("")).filterIsInstance<ListRow.Row>().filter { it.dim }.map { it.session.name }
+        assertEquals(listOf("z2", "z3", "z1", "z4"), open)
+    }
+
+    @Test fun ageInWords() {
+        assertEquals("now", SessionLogic.age(1000, 990))
+        assertEquals("2 min", SessionLogic.age(1000, 1000 - 150))
+        assertEquals("1 h", SessionLogic.age(10_000, 10_000 - 3700))
+        assertEquals("yesterday", SessionLogic.age(200_000, 200_000 - 90_000))
+        assertEquals("3 d", SessionLogic.age(400_000, 400_000 - 3 * 86_400))
+        assertEquals("", SessionLogic.age(1000, 0))
+    }
+
+    @Test fun stateWords() {
+        assertEquals("needs you", SessionLogic.stateWord("needs-you"))
+        assertEquals("asleep", SessionLogic.stateWord("stopped"))
+        assertEquals("writing", SessionLogic.stateWord("writing"))
+    }
+
+    // ---- pages ----
+
+    @Test fun pageKeysSurviveAndFallBackToTheList() {
+        val pages = listOf(Key("", "a"), Key("v3", "b"))
+        assertEquals(SessionLogic.LIST, SessionLogic.indexOf(null, pages))
+        assertEquals(SessionLogic.DESK, SessionLogic.indexOf("desk", pages))
+        assertEquals(3, SessionLogic.indexOf(SessionLogic.pageKey(3, pages), pages))
+        assertEquals(SessionLogic.LIST, SessionLogic.indexOf("s:/gone", pages))
+    }
+
+    @Test fun attachesThePageAndItsNeighboursAtMostFour() {
+        val pages = (0 until 8).map { Key("", "s$it") }
+        assertEquals(listOf("s3", "s2", "s4", "s5"), SessionLogic.attachKeys(5, pages).map { it.s })
+        assertEquals(listOf("s0", "s1"), SessionLogic.attachKeys(1, pages).map { it.s })   // on the list: the first sessions
+        assertEquals(listOf("s7", "s6"), SessionLogic.attachKeys(9, pages).map { it.s })
+    }
+}

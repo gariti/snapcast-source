@@ -1,0 +1,538 @@
+{
+    "a11y": {
+        "highContrast": false,
+        "reduceMotion": false,
+        "textScale": 1
+    },
+    "bands": {
+        "button-height": 1.3,
+        "caption-alpha": 0.74,
+        "footer-height": 1.9,
+        "header-height": 1.9,
+        "idle-title-alpha": 0.7,
+        "in-window": true,
+        "plate-alpha": 0.92,
+        "tracking": {
+            "caption": 0,
+            "heading": 0.3,
+            "label": 0
+        }
+    },
+    "bar": {
+        "buttonHeight": 1.95,
+        "captionAlpha": 0.74,
+        "gap": 0.9,
+        "height": 2.4
+    },
+    "bare": {
+        "backing": "halo",
+        "haloRadius": 0.35,
+        "haze": 0.38,
+        "hazeRadius": 0,
+        "highContrastHaze": 0.9,
+        "strength": 0.85
+    },
+    "bevel": {
+        "glyphs": false,
+        "highlight": 0.1964999999999999,
+        "hx": -1,
+        "hy": -1,
+        "kind": "chamfer",
+        "lx": -0.7071067811865475,
+        "ly": -0.7071067811865475,
+        "shadow": 0.3445,
+        "softness": 0,
+        "width": 2
+    },
+    "bubble": {
+        "fill": 0.11,
+        "max": 0.78,
+        "padX": 0.9,
+        "padY": 0.55,
+        "radius": 1,
+        "ring": 2,
+        "ringGap": 2,
+        "tail": 0.3,
+        "tintFill": 0.24,
+        "tintRim": 0.45
+    },
+    "button": {
+        "band": {
+            "controlGlyph": 0.85,
+            "controlGlyphIdle": 0.65,
+            "dangerBorder": 0.7,
+            "idleBorder": 0.22,
+            "idleLabel": 0.72,
+            "keyFill": 0.16,
+            "primaryIdleBorder": 0.55,
+            "primaryLift": 0.22,
+            "restBorder": 0.24,
+            "restFill": 0.12
+        },
+        "border": 0.06,
+        "danger": {
+            "borderCurrent": 1,
+            "borderRest": 0.8,
+            "fillCurrent": 1,
+            "fillHover": 0.22,
+            "fillOn": 0.22,
+            "fillRest": 0,
+            "height": 2,
+            "label": "readable",
+            "pad": 1.7,
+            "radius": 0.45,
+            "role": "action",
+            "tone": "warn",
+            "weight": "medium"
+        },
+        "gap": 0.4,
+        "groupGap": 1,
+        "keyMode": "confirm",
+        "keys": 0.8,
+        "primary": {
+            "borderCurrent": 1,
+            "borderRest": 1,
+            "fillCurrent": 1,
+            "fillHover": 1,
+            "fillOn": 1,
+            "fillRest": 1,
+            "height": 2,
+            "hoverLift": 0.16,
+            "hoverTint": 0.32,
+            "label": "contrast",
+            "pad": 1.7,
+            "radius": 0.45,
+            "restTint": 0.22,
+            "role": "action",
+            "tone": "accent",
+            "weight": "semibold"
+        },
+        "quiet": {
+            "borderCurrent": 1,
+            "borderRest": 0.24,
+            "fillCurrent": 1,
+            "fillHover": 0.2,
+            "fillOn": 0.18,
+            "fillRest": 0.12,
+            "height": 2,
+            "label": "contrast",
+            "pad": 1.7,
+            "radius": 0.45,
+            "role": "action",
+            "tone": "ink",
+            "weight": "medium"
+        },
+        "radius": 0.45,
+        "ring": 2,
+        "ringGap": 2
+    },
+    "card": {
+        "backdrop": true,
+        "elevation": 0
+    },
+    "chat": {
+        "partGap": 0.6,
+        "turnGap": 1.25
+    },
+    "chip": {
+        "borderCurrent": 0.8,
+        "borderRest": 0.4,
+        "fillCurrent": 0.42,
+        "fillHot": 0.28,
+        "fillRest": 0.2,
+        "height": 1.8,
+        "pad": 1.4
+    },
+    "codeBox": {
+        "addTint": 0.16,
+        "delTint": 0.22,
+        "fill": 0.05,
+        "gutter": 1.4,
+        "headPadY": 0.35,
+        "headRule": 0.1,
+        "lineHeight": 1.5,
+        "padX": 0.7,
+        "padY": 0.55,
+        "radius": 0.45,
+        "rim": 0.12
+    },
+    "color": {
+        "accent": "#fe987f",
+        "caution": "#cad53b",
+        "confirm": "#e5484d",
+        "ground": "#070000",
+        "ink": "#dcd6f5",
+        "line": "#8d927e",
+        "muted": "#d9dce7",
+        "ok": "#3bd53b",
+        "onAccent": "#070000",
+        "surface": "#070000",
+        "wallpaper1": "#ca6935",
+        "wallpaper2": "#3bd53b",
+        "wallpaper3": "#f04984",
+        "warn": "#e60000"
+    },
+    "description": "The mail widget's look, as the built-in default: one unit, everything a ratio of it.",
+    "field": {
+        "areaPad": 0.6,
+        "areaRadius": 1.3,
+        "boxFocused": 0.06,
+        "boxIdle": 0.03,
+        "fill": 0.06,
+        "fillFilled": 0.11,
+        "fillFilledFocused": 0.14,
+        "fillFocused": 0.09,
+        "focusRim": 2,
+        "focusRimContrast": 3,
+        "gap": 0.5,
+        "groupRule": 0.14,
+        "gutter": 4.4,
+        "height": 2,
+        "labelGap": 0.4,
+        "labelWidth": 3.2,
+        "pad": 0.7,
+        "placeholderAlpha": 0.56,
+        "radius": null,
+        "readOnlyRim": 0.26,
+        "rim": 0.26,
+        "rimHover": 0.44,
+        "rimIdle": 0.2,
+        "rimMin": 3,
+        "rule": 0.06,
+        "ruleFocused": 0.8,
+        "ruleIdle": 0.25,
+        "scrollAlpha": 0.3,
+        "style": "boxed"
+    },
+    "id": "lattice",
+    "keycap": {
+        "bandCaption": 0.72,
+        "bandLegend": 0.6,
+        "bezel": 0.1,
+        "border": 0.3,
+        "captionAlpha": 0.74,
+        "controlLegend": 0.52,
+        "edge": 0.14,
+        "face": 0.3,
+        "fill": 0.1,
+        "gap": 0.45,
+        "height": 1.5,
+        "join": 0.2,
+        "legend": 1,
+        "legendSize": 0.72,
+        "onFillBorder": 0.34,
+        "onFillFill": 0.14,
+        "pad": 0.84,
+        "shine": 0.22,
+        "skirt": 0.7,
+        "skirtShade": 0.6,
+        "spacing": 1.1,
+        "stripHeight": 2.2,
+        "style": "low",
+        "travel": 0.26
+    },
+    "light": {
+        "dx": 1,
+        "dy": 1,
+        "lift": 2,
+        "on": true,
+        "shadowAlpha": 0.3625,
+        "shadowBlur": 10.2,
+        "shadowX": 14.399999999999999,
+        "shadowY": 14.399999999999999,
+        "strength": 1.115482233502538
+    },
+    "list": {
+        "railAlpha": 0.25,
+        "railInset": 0.15,
+        "railMin": 1.2,
+        "railWidth": 0.12,
+        "trackAlpha": 0.08
+    },
+    "menu": {
+        "maxWidth": 24,
+        "minWidth": 8,
+        "pad": 0.25,
+        "radius": 0.55,
+        "rim": 0.18,
+        "row": 1.6
+    },
+    "motion": {
+        "bounce": 0,
+        "crossfade": {
+            "ms": 120
+        },
+        "easing": "OutCubic",
+        "effects": {
+            "ms": 200
+        },
+        "effectsFast": {
+            "ms": 100
+        },
+        "fast": 160,
+        "instant": 80,
+        "spatial": {
+            "ms": 400
+        },
+        "spatialFast": {
+            "ms": 250
+        },
+        "spatialSlow": {
+            "ms": 550
+        }
+    },
+    "name": "Lattice",
+    "pane": {
+        "alphaActive": 0.92,
+        "alphaBackdropActive": 0.55,
+        "alphaBackdropIdle": 0.4,
+        "alphaBareActive": 1,
+        "alphaBareIdle": 1,
+        "alphaIdle": 0.78,
+        "borderActive": 2,
+        "borderAlphaActive": 0.6,
+        "borderAlphaIdle": 0.35,
+        "borderIdle": 1,
+        "dimmedAlpha": 0.45
+    },
+    "picker": {
+        "caret": 0.7,
+        "fillHover": 0.15,
+        "fillOn": 0.16,
+        "fillRest": 0.08,
+        "gap": 0.3,
+        "height": 1.5,
+        "maxLabel": 14,
+        "pad": 1.1,
+        "radius": 9999,
+        "rim": 0,
+        "rimHover": 0.22,
+        "tag": 0.75
+    },
+    "pill": {
+        "fill": 0.08,
+        "height": 1.2,
+        "pad": 0.8,
+        "textAlpha": 0.74
+    },
+    "pop": {
+        "arrive": {
+            "alpha": 0.35,
+            "ms": 420,
+            "spread": 0.35
+        },
+        "chip": {
+            "lift": 0,
+            "pad": 0,
+            "scale": 1.06
+        },
+        "dimMs": 200,
+        "dimRest": 0.5,
+        "gap": 0.8,
+        "key": {
+            "lift": 0,
+            "ms": 200,
+            "pad": 0,
+            "scale": 1.18
+        },
+        "large": {
+            "lift": 0,
+            "pad": 0,
+            "scale": 1.012
+        },
+        "medium": {
+            "lift": 0,
+            "pad": 0,
+            "scale": 1.06
+        },
+        "press": {
+            "ms": 90,
+            "scale": 0.95
+        },
+        "small": {
+            "lift": 0,
+            "pad": 0,
+            "scale": 1.06
+        },
+        "spring": {
+            "ms": 240,
+            "overshoot": 1.56
+        },
+        "strength": 1
+    },
+    "radius": {
+        "card": 0.4,
+        "chip": 0.3,
+        "keycap": 0.28,
+        "pane": 0.8,
+        "pill": 9999,
+        "row": 0.25
+    },
+    "roles": {
+        "accent": "accent",
+        "caution": "statusYellow",
+        "ground": "m3background",
+        "ink": "m3onSurface",
+        "line": "m3outline",
+        "muted": "text_medium",
+        "ok": "statusGreen",
+        "onAccent": "accentOn",
+        "surface": "m3background",
+        "wallpaper1": "color4",
+        "wallpaper2": "color2",
+        "wallpaper3": "color5",
+        "warn": "statusRed"
+    },
+    "row": {
+        "compact": 1.9,
+        "dividerAlpha": 0.08,
+        "ghostAlpha": 0.08,
+        "ghostLitAlpha": 0.14,
+        "height": 3.1,
+        "invert": true,
+        "marker": 0.45,
+        "pendingAlpha": 0.55,
+        "rimAlpha": 0.55,
+        "secondaryAlpha": 0.74,
+        "secondaryAlphaCurrent": 0.85,
+        "stripeAlphaCurrent": 1,
+        "stripeAlphaDim": 0.28
+    },
+    "schema": 1,
+    "section": {
+        "badgeAlpha": 0.56,
+        "labelAlphaActive": 1,
+        "labelAlphaAncestor": 0.75,
+        "labelAlphaIdle": 0.7,
+        "ruleAlphaActive": 0.7,
+        "ruleAlphaAncestor": 0.35,
+        "ruleAlphaIdle": 0.15
+    },
+    "slowdown": 2,
+    "space": {
+        "gap": 12,
+        "gapSmall": 8,
+        "gutter": 0.02,
+        "inset": 0.9,
+        "paneGap": 0.018,
+        "rowPad": 0.5,
+        "rule": 0.08
+    },
+    "status": {
+        "errorAlpha": 1,
+        "infoAlpha": 0.56,
+        "transientMs": 4000,
+        "warnAlpha": 0.85
+    },
+    "text": {
+        "alpha": 1,
+        "dx": 1,
+        "dy": 1,
+        "glyphs": false,
+        "highlight": 0.1964999999999999,
+        "highlightStep": 1,
+        "hx": -1,
+        "hy": -1,
+        "iconOffset": 0,
+        "iconPx": 24,
+        "iconStep": 1,
+        "stamps": 0,
+        "step": 1
+    },
+    "type": {
+        "face": "Geist Mono",
+        "faceText": "Geist",
+        "headline": 1.8,
+        "ink2": 0.74,
+        "ink3": 0.56,
+        "label": 0.8,
+        "light": 300,
+        "measure": 68,
+        "medium": 500,
+        "regular": 400,
+        "roles": {
+            "action": {
+                "face": "text",
+                "lineHeight": 1,
+                "shadow": false,
+                "size": 0.9,
+                "tracking": 0,
+                "trackingEm": 0,
+                "weight": "medium"
+            },
+            "body": {
+                "face": "text",
+                "lineHeight": 1.5,
+                "shadow": false,
+                "size": 1,
+                "tracking": 0,
+                "trackingEm": 0,
+                "weight": "regular"
+            },
+            "caption": {
+                "face": "text",
+                "lineHeight": 1.35,
+                "shadow": false,
+                "size": 0.833,
+                "tracking": 0,
+                "trackingEm": 0,
+                "weight": "regular"
+            },
+            "data": {
+                "face": "data",
+                "lineHeight": 1.3,
+                "shadow": false,
+                "size": 1,
+                "tracking": 0,
+                "trackingEm": 0,
+                "weight": "regular"
+            },
+            "display": {
+                "face": "text",
+                "lineHeight": 1.1,
+                "shadow": true,
+                "size": 1.728,
+                "tracking": 0,
+                "trackingEm": -0.02,
+                "weight": "light"
+            },
+            "heading": {
+                "face": "text",
+                "lineHeight": 1.25,
+                "shadow": true,
+                "size": 1.2,
+                "tracking": 0,
+                "trackingEm": -0.01,
+                "weight": "semibold"
+            },
+            "label": {
+                "caps": true,
+                "face": "text",
+                "lineHeight": 1.2,
+                "shadow": false,
+                "size": 0.75,
+                "tracking": 0,
+                "trackingEm": 0.07,
+                "weight": "semibold"
+            },
+            "title": {
+                "face": "text",
+                "lineHeight": 1.15,
+                "shadow": true,
+                "size": 1.44,
+                "tracking": 0,
+                "trackingEm": -0.015,
+                "weight": "semibold"
+            }
+        },
+        "semibold": 600,
+        "small": 0.7,
+        "title": 1.5,
+        "trackingLabel": 2,
+        "trackingSmall": 1,
+        "trackingWordmark": 3,
+        "unitMin": 13,
+        "unitRatio": 0.017,
+        "wordmark": 1.15
+    }
+}
