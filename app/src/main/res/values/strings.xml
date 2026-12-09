@@ -473,5 +473,6 @@
     <string name="stop_caption">Put it to sleep; it wakes when you open it</string>
     <string name="stop_session">Stop</string>
     <string name="tool_calls">%1$d tool calls</string>
+    <string name="not_desk_openable">That address can’t be opened on the desk.</string>
     <string name="window_verbs">Window actions</string>
 </resources>

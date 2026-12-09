@@ -182,6 +182,7 @@ private fun HereView(
     val termScreen by Link.term.collectAsState()
     val termError by Link.termError.collectAsState()
     var termKeyboard by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf(false) }
 
     // The terminal follows the window while it is open here; a lost "open"
     // (a link or bridge restart) is asked again when no first screen came.
@@ -210,7 +211,10 @@ private fun HereView(
             {
                 LxIconButton(Icons.Outlined.Refresh, stringResource(R.string.reload)) { web.reload() }
                 LxIconButton(Icons.Outlined.OpenInNew, stringResource(R.string.open_on_desktop)) {
-                    Link.act("Spawn", "command" to org.json.JSONArray(listOf("xdg-open", web.current.ifBlank { webPage.url })))
+                    // The WebView's address is wherever a page sent it: only a plain http(s) URL reaches xdg-open.
+                    val u = deskOpenable(web.current.ifBlank { webPage.url })
+                    if (u == null) refused = true
+                    else { refused = false; Link.act("Spawn", "command" to org.json.JSONArray(listOf("xdg-open", u))) }
                 }
             }
         } else null,
@@ -237,6 +241,7 @@ private fun HereView(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 WebSurface(url = webPage.url, enabled = ready, controller = web, onTitle = { webTitle = it }, modifier = Modifier.fillMaxSize())
             }
+            if (refused) LxStatus(stringResource(R.string.not_desk_openable), StatusTone.Error)
             web.failure?.let { LxStatus(stringResource(R.string.page_did_not_load), StatusTone.Error) }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {

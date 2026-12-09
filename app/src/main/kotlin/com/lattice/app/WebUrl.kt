@@ -127,3 +127,27 @@ private fun scheme(hostPort: String): String {
         host.endsWith(".ts.net")
     return if (local) "http://" else "https://"
 }
+
+/**
+ * A URL safe to hand to `xdg-open` on the desk, or null. The phone's WebView
+ * goes wherever a page sends it, so its address is not trusted: only `http`
+ * or `https` (any case) with a non-empty host, no control characters or
+ * whitespace anywhere, at most 2048 characters. The scheme check also means
+ * the argument can never start with `-` (the desk's xdg-open 1.2.1 refuses
+ * `--`, so there is no end-of-options marker to lean on).
+ */
+fun deskOpenable(url: String?): String? {
+    if (url == null || url.isEmpty() || url.length > 2048) return null
+    if (url.any { it.isWhitespace() || it.isISOControl() || Character.isSpaceChar(it) }) return null
+    val u = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+    val scheme = u.scheme?.lowercase() ?: return null
+    if (scheme != "http" && scheme != "https") return null
+    if (u.isOpaque) return null
+    val host = u.host ?: return null
+    if (host.isEmpty()) return null
+    val out = runCatching {
+        java.net.URI(scheme, u.rawAuthority, null, null, null).toASCIIString() +
+            (u.rawPath ?: "") + (u.rawQuery?.let { "?$it" } ?: "") + (u.rawFragment?.let { "#$it" } ?: "")
+    }.getOrNull() ?: return null
+    return out.takeIf { it.length <= 2048 && it.startsWith("$scheme://") }
+}
