@@ -6,6 +6,11 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -104,7 +109,15 @@ object Link {
     /** Replies to actions, keyed by the request number the caller chose. */
     val actionReplies = MutableSharedFlow<Pair<Long, String?>>(extraBufferCapacity = 32, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
 
+    /** Agent Sessions over this link (cap `sess`): the store the session pages draw. */
+    val sessions = Sessions()
+
+    private val _sessAvailable = MutableStateFlow(false)
+    /** The desk offered `sess` on this link (it does only over the tailnet) and its bridge is up. */
+    val sessAvailable: StateFlow<Boolean> = _sessAvailable.asStateFlow()
+
     private var collector: Job? = null
+    private var sessJob: Job? = null
     @Volatile private var mirrorOn = false
     @Volatile private var termSession: String? = null
     /** Wall-clock ms of the last screen; 0 when none since the open was asked for. */
@@ -126,11 +139,52 @@ object Link {
         collector = scope.launch(Dispatchers.Default) {
             client.messages.collect { msg -> dispatch(msg) }
         }
+        attachSess(client, scope)
+    }
+
+    /**
+     * Drive [sessions] from the link: connect it (with an in-order sender)
+     * while `sess` is negotiated and the bridge is up, drop it otherwise, and
+     * run its timeout ticker only while a request is pending.
+     */
+    private fun attachSess(client: ControlChannelClient, scope: CoroutineScope) {
+        sessJob?.cancel()
+        sessJob = scope.launch(Dispatchers.Default) {
+            launch {
+                combine(client.state, client.bridgeUp) { st, up ->
+                    st is ControlChannelClient.LinkState.Connected && st.proto >= 2 && up && SessProtocol.CAP in st.caps
+                }.distinctUntilChanged().collectLatest { on ->
+                    _sessAvailable.value = on
+                    if (!on) { sessions.onDisconnected(); return@collectLatest }
+                    // One writer, so a prompt never overtakes the attach before it.
+                    val out = Channel<Map<String, Any?>>(Channel.UNLIMITED)
+                    sessions.onConnected { msg -> out.trySend(msg).isSuccess }
+                    try {
+                        for (msg in out) if (!client.send(msg)) Log.w(TAG, "sess: send failed (${msg["op"]})")
+                    } finally {
+                        out.close()
+                    }
+                }
+            }
+            launch {
+                sessions.pendingCount.collectLatest { n ->
+                    while (n > 0) {
+                        val next = sessions.nextDeadline() ?: break
+                        delay((next - System.currentTimeMillis()).coerceIn(50L, Sessions.TIMEOUT_MS))
+                        sessions.tick()
+                    }
+                }
+            }
+        }
     }
 
     fun detach() {
         collector?.cancel()
         collector = null
+        sessJob?.cancel()
+        sessJob = null
+        _sessAvailable.value = false
+        sessions.onDisconnected()
         _client.value = null
         _frame.value = null
         _term.value = null
@@ -141,6 +195,7 @@ object Link {
 
     private fun dispatch(msg: Map<String, Any?>) {
         when (msg["t"]) {
+            "sessr", "sesse" -> sessions.onFrame(msg)
             "desk" -> parseDesk(msg)?.let { _desk.value = it }
             "frame" -> {
                 val out = msg["output"] as? String ?: return
@@ -368,9 +423,13 @@ object Link {
     /** A named key or chord in lattice's send-key spelling: "Return", "ctrl+c", "super+Tab". */
     fun key(chord: String) { _client.value?.post(mapOf("t" to "key", "key" to chord)) }
 
-    fun dict(op: String) {
+    /**
+     * [to] = `"sess"` (start only, cap `sess`): the transcript comes back in
+     * `dictr` for a session's prompt and nothing is typed into the desktop.
+     */
+    fun dict(op: String, to: String? = null) {
         if (op == "start") _dict.value = DictState.Listening
-        _client.value?.post(mapOf("t" to "dict", "op" to op))
+        _client.value?.post(if (to == null) mapOf("t" to "dict", "op" to op) else mapOf("t" to "dict", "op" to op, "to" to to))
     }
     fun dictAudio(pcm: ByteArray) { _client.value?.post(mapOf("t" to "dicta", "d" to pcm)) }
     fun clearDict() { _dict.value = DictState.Idle }

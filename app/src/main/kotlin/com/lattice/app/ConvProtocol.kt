@@ -68,11 +68,16 @@ object ConvProtocol {
         return f.tag.takeIf { it.isNotBlank() }
     }
 
-    fun startFrame(session: String?, handsFree: Boolean = false): Map<String, Any?> = buildMap {
+    /**
+     * [b] / [s] name an Agent Session outright (cap `sess`, SESS-PROTOCOL.md
+     * § Conversation and dictation); the desk then ignores the focus hint.
+     */
+    fun startFrame(session: String?, handsFree: Boolean = false, b: String? = null, s: String? = null): Map<String, Any?> = buildMap {
         put("t", "conv")
         put("op", "start")
         if (handsFree) put("mode", "handsfree")
         if (session != null) put("session", session)
+        if (s != null) { put("b", b ?: ""); put("s", s) }
     }
 
     /** Hands-free off: the button, the tile, the notification's Stop, the switch. */

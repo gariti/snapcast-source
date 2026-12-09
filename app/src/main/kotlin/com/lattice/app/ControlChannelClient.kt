@@ -665,6 +665,8 @@ class ControlChannelClient(
             "conv",
             // Hands-free conversation: mode:"handsfree" / end out, barge / ended in.
             "conv-hf",
+            // Agent Sessions: sess out, sessr/sesse in (SessProtocol, Sessions).
+            "sess",
         )
         /** Timing for "no session": not playing, nothing known. */
         private val NO_TIMING = PlaybackClock.Timing(
