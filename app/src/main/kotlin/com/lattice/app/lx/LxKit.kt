@@ -40,6 +40,8 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.TextFields
@@ -87,6 +89,8 @@ fun symbol(name: String?): ImageVector? = when (name) {
     "volume_up" -> Icons.AutoMirrored.Outlined.VolumeUp
     "link" -> Icons.Outlined.Link
     "settings" -> Icons.Outlined.Settings
+    "check" -> Icons.Outlined.Check
+    "schedule" -> Icons.Outlined.Schedule
     else -> null
 }
 

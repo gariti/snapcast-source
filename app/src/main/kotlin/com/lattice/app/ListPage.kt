@@ -204,7 +204,11 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
                         LxDoorRow(
                             title = s.title.ifBlank { s.name },
                             caption = listOf(word, age, s.repo).filter { it.isNotBlank() }.joinToString(" · "),
-                            trailing = if (s.state == "needs-you") word else null,
+                            trailing = when {
+                                s.asks > 0 -> stringResource(R.string.asks_you)
+                                s.state == "needs-you" -> word
+                                else -> null
+                            },
                             trailingColor = lx.roles.caution,
                             dim = r.dim,
                             longClickLabel = stringResource(R.string.session_verbs),

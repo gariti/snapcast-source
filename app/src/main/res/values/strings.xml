@@ -473,6 +473,12 @@
     <string name="send">Send</string>
     <string name="sending_picture">sending the picture</string>
     <string name="sess_failed">The desk did not do that.</string>
+    <!-- An agent-ask question on the session page: Later (left) · Yes (right). -->
+    <string name="agent_asks">The agent asks</string>
+    <string name="ask_yes">Yes</string>
+    <string name="ask_later">Later</string>
+    <string name="ask_later_caption">Later: say no for now</string>
+    <string name="asks_you">asks you</string>
     <string name="session_verbs">Session actions</string>
     <string name="sess_need_tailnet">Sessions need the tailnet</string>
     <string name="sess_need_tailnet_body">This link does not carry Agent Sessions. Link over the tailnet (or update the desk) to see them here. The Desk page still works.</string>

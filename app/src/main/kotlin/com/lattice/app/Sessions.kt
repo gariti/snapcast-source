@@ -68,6 +68,8 @@ class Sessions(
         val info: Map<String, Any?> = emptyMap(),
         /** Why the relay last let go of it (`detached` event), if it did. */
         val detachedWhy: String? = null,
+        /** agent-ask questions waiting for a Yes / Later, oldest first. */
+        val asks: List<SessProtocol.Ask> = emptyList(),
     ) {
         /** Consecutive `tool` items fold into one [Row.ToolRun]; a run of one stays a [Row.One]. */
         val rows: List<Row> get() {
@@ -239,8 +241,16 @@ class Sessions(
                 wanted.remove(ev.key)
                 edit(ev.key) { it.copy(attached = false, loading = false, detachedWhy = ev.why) }
             }
+            is Event.AskEv -> edit(ev.key) { t ->
+                t.copy(asks = (t.asks.filter { it.key != ev.ask.key } + ev.ask).sortedBy { it.at })
+            }
+            is Event.AskGone -> dropAskLocked(ev.key, ev.askKey)
             is Event.Unknown -> {}
         }
+    }
+
+    private fun dropAskLocked(k: Key, askKey: String) = edit(k) { t ->
+        if (t.asks.none { it.key == askKey }) t else t.copy(asks = t.asks.filter { it.key != askKey })
     }
 
     private fun resolve(k: Key, seq: Long): Long {
@@ -338,6 +348,8 @@ class Sessions(
                             items = if (a.reset) emptyList() else t.items,
                             hasMore = if (fresh) a.more else t.hasMore,
                             attached = true, detachedWhy = null,
+                            // The relay sends the pending set after this reply.
+                            asks = emptyList(),
                         )
                     }
                 } else if (!r.ok) {
@@ -389,6 +401,12 @@ class Sessions(
         call({ SessProtocol.answer(it, k, request, option) }, cb)
     fun submit(k: Key, request: String, action: String, content: Map<String, Any?> = emptyMap(), cb: (Reply) -> Unit = {}) =
         call({ SessProtocol.submit(it, k, request, action, content) }, cb)
+    /** Answer an agent-ask question `"yes"` or `"later"`; on success it leaves [Transcript.asks] at once. */
+    fun answerAsk(k: Key, askKey: String, answer: String, cb: (Reply) -> Unit = {}) =
+        call({ SessProtocol.answerAsk(it, k, askKey, answer) }) { r ->
+            if (r.ok) synchronized(this) { dropAskLocked(k, askKey) }
+            cb(r)
+        }
     fun interrupt(k: Key, cb: (Reply) -> Unit = {}) = call({ SessProtocol.interrupt(it, k) }, cb)
     fun set(k: Key, key: String, value: String, cb: (Reply) -> Unit = {}) = call({ SessProtocol.set(it, k, key, value) }, cb)
     fun wake(k: Key, cb: (Reply) -> Unit = {}) = call({ SessProtocol.wake(it, k) }, cb)

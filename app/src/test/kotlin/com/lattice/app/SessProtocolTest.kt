@@ -47,6 +47,9 @@ class SessProtocolTest {
         )
         assertEquals(base(17, "body") + ("item" to 42L), SessProtocol.body(17, k, 42))
         assertEquals(base(18, "image") + mapOf("item" to 42L, "index" to 1L), SessProtocol.image(18, k, 42, 1))
+        assertEquals(base(19, "answerAsk") + mapOf("key" to "aee2", "answer" to "yes"), SessProtocol.answerAsk(19, k, "aee2", "yes"))
+        assertEquals(base(20, "answerAsk") + mapOf("key" to "aee2", "answer" to "later"), SessProtocol.answerAsk(20, k, "aee2", "later"))
+        assertTrue(runCatching { SessProtocol.answerAsk(21, k, "aee2", "no") }.isFailure)
     }
 
     @Test fun everyRequestEncodes() {
@@ -118,6 +121,21 @@ class SessProtocolTest {
         assertEquals(Event.Rewound(k, 7), SessProtocol.parseEvent(ev("rewound", "item" to 7L)))
         assertEquals(Event.Rewound(k, null), SessProtocol.parseEvent(ev("rewound")))
         assertEquals(Event.Detached(k, "limit"), SessProtocol.parseEvent(ev("detached", "why" to "limit")))
+        val ask = SessProtocol.parseEvent(ev("ask", "ask" to mapOf(
+            "key" to "aee2", "what" to "Restart Home Assistant", "why" to "Loads the automation.",
+            "title" to "An agent asks permission", "yes" to "Restart", "at" to 1796848509.5, "extra" to 1L,
+        ))) as Event.AskEv
+        assertEquals(k, ask.key)
+        assertEquals(SessProtocol.Ask("aee2", "Restart Home Assistant", "Loads the automation.", "An agent asks permission", "Restart", 1796848509.5), ask.ask)
+        // Optional members absent or blank are null; an integer `at` reads as seconds.
+        val bare = SessProtocol.parseEvent(ev("ask", "ask" to mapOf("key" to "k", "what" to "Go?", "why" to "", "at" to 7L))) as Event.AskEv
+        assertEquals(SessProtocol.Ask("k", "Go?", null, null, null, 7.0), bare.ask)
+        // No key or no question: kept as unknown, never thrown.
+        assertTrue(SessProtocol.parseEvent(ev("ask", "ask" to mapOf("what" to "x"))) is Event.Unknown)
+        assertTrue(SessProtocol.parseEvent(ev("ask", "ask" to mapOf("key" to "k"))) is Event.Unknown)
+        assertTrue(SessProtocol.parseEvent(ev("ask")) is Event.Unknown)
+        assertEquals(Event.AskGone(k, "aee2", "answered"), SessProtocol.parseEvent(ev("askGone", "key" to "aee2", "why" to "answered")))
+        assertTrue(SessProtocol.parseEvent(ev("askGone")) is Event.Unknown)
         assertTrue(SessProtocol.parseEvent(ev("brand-new", "x" to 1L)) is Event.Unknown)
         // An item event missing its item is kept as unknown, not thrown.
         assertTrue(SessProtocol.parseEvent(ev("item", "seq" to 3L)) is Event.Unknown)

@@ -54,6 +54,7 @@ class SessVectorsTest {
         assertEquals(json("attach-request"), norm(SessProtocol.attach(2, k, from = 4096, limit = 60)))
         val data = ByteArray(40) { it.toByte() }
         assertEquals(json("put-request"), norm(SessProtocol.put(3, SessProtocol.Key("", "nightly"), "shot.jpg", "image/jpeg", data)))
+        assertEquals(json("answerAsk-request"), norm(SessProtocol.answerAsk(21, SessProtocol.Key("", "claude-nixos-x-1"), "aee2e8362387c764", "yes")))
         assertEquals(json("new-request"), norm(SessProtocol.new(5, "nixos", "", "claude", "opus", "why is the bar clock a minute slow")))
         // And what we build encodes to a frame that decodes to the same map.
         for (m in listOf(SessProtocol.list(1), SessProtocol.attach(2, k, 4096, 60))) {
@@ -102,6 +103,15 @@ class SessVectorsTest {
         assertEquals(-25L, info.info["delta"])
         assertEquals(4294967296L, info.info["big"])
         assertEquals(0.181, info.info["ratio"])
+
+        val ask = SessProtocol.parseEvent(dec("ask-event")) as SessProtocol.Event.AskEv
+        assertEquals(SessProtocol.Key("", "claude-nixos-x-1"), ask.key)
+        assertEquals("aee2e8362387c764", ask.ask.key)
+        assertEquals("Restart Home Assistant on home-services (~1 min offline)", ask.ask.what)
+        assertEquals("Yes", ask.ask.yes)
+        assertEquals(1796848509.5, ask.ask.at, 0.0)
+        val gone = SessProtocol.parseEvent(dec("askGone-event")) as SessProtocol.Event.AskGone
+        assertEquals(SessProtocol.Event.AskGone(SessProtocol.Key("", "claude-nixos-x-1"), "aee2e8362387c764", "answered"), gone)
     }
 }
 

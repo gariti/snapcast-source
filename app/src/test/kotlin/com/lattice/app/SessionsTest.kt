@@ -183,6 +183,35 @@ class SessionsTest {
         assertTrue(sent.none { it["op"] == "attach" })
     }
 
+    @Test fun agentAsksComeGoAndAreAnswered() {
+        connect()
+        attachOk(a)
+        fun ask(key: String, at: Double) = ev(a, "ask", "ask" to mapOf("key" to key, "what" to "Q $key", "at" to at))
+        ask("k2", 2.0); ask("k1", 1.0); ask("k2", 2.0)  // a repeat (every attach resends) is one row
+        assertEquals(listOf("k1", "k2"), st.transcript(a).value.asks.map { it.key })
+        ev(a, "askGone", "key" to "k1", "why" to "answered")
+        assertEquals(listOf("k2"), st.transcript(a).value.asks.map { it.key })
+        // Answering sends the word; the row leaves on the ok.
+        var got: SessProtocol.Reply? = null
+        st.answerAsk(a, "k2", "later") { got = it }
+        val m = last("answerAsk")
+        assertEquals(mapOf("key" to "k2", "answer" to "later", "b" to a.b, "s" to a.s), m.filterKeys { it in setOf("key", "answer", "b", "s") })
+        assertEquals(1, st.transcript(a).value.asks.size)
+        reply(id(m))
+        assertTrue(got!!.ok)
+        assertTrue(st.transcript(a).value.asks.isEmpty())
+        // A refused answer keeps the row and hands back the desk's sentence.
+        ask("k3", 3.0)
+        st.answerAsk(a, "k3", "yes") { got = it }
+        st.onFrame(mapOf("t" to "sessr", "id" to id(last("answerAsk")), "ok" to false, "err" to "busy", "msg" to "That question is no longer waiting."))
+        assertEquals("That question is no longer waiting.", got!!.msg)
+        assertEquals(listOf("k3"), st.transcript(a).value.asks.map { it.key })
+        // A re-attach starts the set over: the relay resends what is still pending.
+        st.onDisconnected(); connect()
+        reply(id(last("attach")), "seq" to 0L, "first" to 0L, "more" to false, "reset" to false)
+        assertTrue(st.transcript(a).value.asks.isEmpty())
+    }
+
     // ---- transcript -----------------------------------------------------------
 
     @Test fun itemsInsertReplaceAndDelta() {

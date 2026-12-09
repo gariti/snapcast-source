@@ -84,6 +84,21 @@ object SessProtocol {
         }
     }
 
+    /**
+     * A question the agent asked through `agent-ask` (or the broker's own ask):
+     * "Restart Home Assistant…", answered Yes / Later. [yes] is the Yes
+     * button's own label when the asker named one; [at] is unix seconds.
+     */
+    data class Ask(val key: String, val what: String, val why: String?, val title: String?, val yes: String?, val at: Double)
+
+    fun parseAsk(v: Any?): Ask? {
+        val m = strMap(v) ?: return null
+        val key = (m["key"] as? String)?.takeIf { it.isNotEmpty() } ?: return null
+        val what = (m["what"] as? String)?.takeIf { it.isNotEmpty() } ?: return null
+        fun opt(k: String) = (m[k] as? String)?.takeIf { it.isNotBlank() }
+        return Ask(key, what, opt("why"), opt("title"), opt("yes"), num(m["at"]) ?: 0.0)
+    }
+
     data class QuestionOption(val id: String, val name: String, val kind: String)
     data class PlanEntry(val text: String, val status: String)
     data class FieldOption(val value: String, val label: String, val description: String?, val preview: String?)
@@ -186,6 +201,11 @@ object SessProtocol {
     fun forget(id: Long, k: Key) = on(id, "forget", k)
     fun new(id: Long, repo: String, host: String, harness: String, model: String, text: String) =
         req(id, "new", "repo" to repo, "host" to host, "harness" to harness, "model" to model, "text" to text)
+    /** Answer an agent-ask question; [answer] is `"yes"` or `"later"`, nothing else. */
+    fun answerAsk(id: Long, k: Key, key: String, answer: String): Map<String, Any?> {
+        require(answer == "yes" || answer == "later") { "answer is yes or later" }
+        return on(id, "answerAsk", k, "key" to key, "answer" to answer)
+    }
     fun body(id: Long, k: Key, item: Long) = on(id, "body", k, "item" to item)
     fun image(id: Long, k: Key, item: Long, index: Int) = on(id, "image", k, "item" to item, "index" to index.toLong())
 
@@ -302,6 +322,10 @@ object SessProtocol {
         /** Drop every item after [item] (a seq); all of them when null. */
         data class Rewound(val key: Key, val item: Long?) : Event()
         data class Detached(val key: Key, val why: String) : Event()
+        /** An agent-ask question is waiting (sent again on every attach; keyed by [Ask.key]). */
+        data class AskEv(val key: Key, val ask: Ask) : Event()
+        /** That question was answered, withdrawn, or its asker died. */
+        data class AskGone(val key: Key, val askKey: String, val why: String) : Event()
         data class Unknown(val ev: String, val raw: Map<String, Any?>) : Event()
     }
 
@@ -324,6 +348,8 @@ object SessProtocol {
             }
             "rewound" -> Event.Rewound(key, m["item"] as? Long)
             "detached" -> Event.Detached(key, m["why"] as? String ?: "")
+            "ask" -> parseAsk(m["ask"])?.let { Event.AskEv(key, it) } ?: Event.Unknown(ev, m)
+            "askGone" -> (m["key"] as? String)?.let { Event.AskGone(key, it, m["why"] as? String ?: "") } ?: Event.Unknown(ev, m)
             else -> Event.Unknown(ev, m)
         }
     }

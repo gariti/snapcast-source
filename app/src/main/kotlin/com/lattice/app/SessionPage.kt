@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -31,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -222,6 +225,7 @@ fun SessionPage(
         bottom = {
             status?.let { (s, tone) -> LxStatus(s, tone) }
             dict.failure?.let { LxStatus(it, StatusTone.Error) }
+            AgentAsks(key, t.asks, ::say)
             when {
                 ask != null -> AskPanel(key, ask.first, ask.second, ::say)
                 conversing -> ConvStrip(convState, hfAvailable, convActive, onEnd = { endConv() })
@@ -384,6 +388,41 @@ private fun AskPanel(key: Key, seq: Long, item: Item, say: (SessProtocol.Reply) 
                 }
             }
         } else FormPanel(key, request, item, say)
+    }
+}
+
+/**
+ * The agent's `agent-ask` questions (the desk card's Yes / Later row), above
+ * the prompt: what it wants in plain words, why under it, Later on the left,
+ * Yes (or the asker's own label) lower right in the accent. An answered one
+ * leaves at once; `askGone` takes it away when the desk answered it.
+ */
+@Composable
+private fun AgentAsks(sk: Key, asks: List<SessProtocol.Ask>, say: (SessProtocol.Reply) -> Unit) {
+    val lx = LxTheme.current
+    val store = Link.sessions
+    var sending by remember(sk) { mutableStateOf(setOf<String>()) }
+    Column(Modifier.fillMaxWidth().animateContentSize(tween(lx.fast))) {
+        for (a in asks) key(a.key) {
+            val busy = a.key in sending
+            fun answer(word: String) {
+                if (busy) return
+                sending = sending + a.key
+                store.answerAsk(sk, a.key, word) { r -> sending = sending - a.key; say(r) }
+            }
+            Column(Modifier.fillMaxWidth().padding(top = lx.u(0.5f)).semantics { liveRegion = LiveRegionMode.Polite }) {
+                LxText(a.title ?: stringResource(R.string.agent_asks), Type.label, lx.roles.accent, maxLines = 1)
+                LxText(a.what, Type.heading, maxLines = 4)
+                a.why?.let { LxText(it, Type.caption, lx.ink2, maxLines = 6) }
+                Row(Modifier.fillMaxWidth().padding(top = lx.u(0.6f)), horizontalArrangement = Arrangement.spacedBy(lx.u(0.5f), Alignment.End)) {
+                    LxButton(
+                        stringResource(R.string.ask_later), icon = symbol("schedule"), enabled = !busy,
+                        contentDescription = stringResource(R.string.ask_later_caption),
+                    ) { answer("later") }
+                    LxButton(a.yes ?: stringResource(R.string.ask_yes), ButtonKind.Primary, icon = symbol("check"), enabled = !busy) { answer("yes") }
+                }
+            }
+        }
     }
 }
 
