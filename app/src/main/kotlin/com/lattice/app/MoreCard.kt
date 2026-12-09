@@ -60,15 +60,15 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * More: rows with sub-cards. The desktop (the link, the fingerprint key,
- * pairing, unpair), the mirror's three knobs, and the rest behind a chevron.
- * Snapcast admin is the desktop's control panel's job now, not the phone's.
+ * Settings (the Desk page's "Settings" row): fingerprint approvals,
+ * notifications, the session dial's band, and the rest behind a chevron.
+ * Pairing lives on its own card ([PairingCard]). Snapcast admin is the
+ * desktop's control panel's job now, not the phone's.
  */
 @Composable
-fun MoreCard(app: AppState, desk: Link.Desk, linkedSince: Long, page: MorePage?, onPage: (MorePage?) -> Unit) {
+fun MoreCard(app: AppState, desk: Link.Desk, page: MorePage?, onPage: (MorePage?) -> Unit) {
     when (page) {
-        null -> MoreRoot(app, desk, onPage)
-        MorePage.Desktop -> DesktopPage(app, linkedSince)
+        null -> SettingsRoot(app, desk, onPage)
         MorePage.Music -> MusicPage(app)
         MorePage.Hidden -> HiddenPage(desk)
         MorePage.Link -> LinkPage(desk)
@@ -76,101 +76,18 @@ fun MoreCard(app: AppState, desk: Link.Desk, linkedSince: Long, page: MorePage?,
 }
 
 @Composable
-private fun MoreRoot(app: AppState, desk: Link.Desk, onPage: (MorePage?) -> Unit) {
+private fun SettingsRoot(app: AppState, desk: Link.Desk, onPage: (MorePage?) -> Unit) {
     val ctx = LocalContext.current
-    val client by Link.client.collectAsState()
-    val st by (client?.state ?: remember { MutableStateFlow(ControlChannelClient.LinkState.Disconnected) }).collectAsState()
-    val linked = st is ControlChannelClient.LinkState.Connected
-    val enrol by DesktopAuth.enrol.collectAsState()
-    val hidden = desk.windows.count { !it.visible }
-    var musicOn by remember { mutableStateOf(MediaSessionListener.isAccessGranted(ctx)) }
-    LaunchedEffect(Unit) { musicOn = MediaSessionListener.isAccessGranted(ctx) }
-
-    LxCard(
-        active = true,
-        top = {
-            Column(Modifier.weight(1f)) {
-                LxWordmark(stringResource(R.string.more_title))
-                LxCaption(stringResource(R.string.paired_with, Names.host(app.host)))
-            }
-        },
-        tile = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                LxSection(stringResource(R.string.desktop), here = true)
-                LxRow(
-                    Names.host(app.host),
-                    when {
-                        !linked -> stringResource(R.string.desktop_meta_down)
-                        enrol == DesktopAuth.Enrol.TRUSTED -> stringResource(R.string.desktop_meta_linked)
-                        else -> stringResource(R.string.desktop_meta_linked_nokey)
-                    },
-                    icon = Icons.Filled.Computer, chevron = true,
-                ) { onPage(MorePage.Desktop) }
-
-                LxSectionGap()
-                LxSection(stringResource(R.string.mirror_section))
-                LxRow(stringResource(R.string.frame_rate), stringResource(R.string.frame_rate_meta), trailing = {
-                    val fps = listOf(1, 2, 4, 8)
-                    LxChip("${app.mirrorFps}", key = stringResource(R.string.fps), on = true) {
-                        val next = fps[(fps.indexOf(app.mirrorFps).coerceAtLeast(0) + 1) % fps.size]
-                        app.mirrorFps = next; app.onMirrorFpsChange(next)
-                    }
-                })
-                LxDivider()
-                LxRow(stringResource(R.string.pause_when_idle), stringResource(R.string.pause_when_idle_meta), trailing = {
-                    val steps = listOf(30, 60, 300, 0)
-                    LxChip(if (app.mirrorIdleSeconds <= 0) stringResource(R.string.never) else Names.seconds(app.mirrorIdleSeconds), on = app.mirrorIdleSeconds > 0) {
-                        val next = steps[(steps.indexOf(app.mirrorIdleSeconds).coerceAtLeast(0) + 1) % steps.size]
-                        app.mirrorIdleSeconds = next; app.onMirrorIdleChange(next)
-                    }
-                })
-                LxDivider()
-                LxRow(stringResource(R.string.on_mobile_data), stringResource(R.string.on_mobile_data_meta), trailing = {
-                    LxChip(if (app.mirrorOnMetered) stringResource(R.string.on) else stringResource(R.string.off), on = app.mirrorOnMetered) {
-                        app.mirrorOnMetered = !app.mirrorOnMetered; app.onMirrorOnMeteredChange(app.mirrorOnMetered)
-                    }
-                })
-
-                LxSectionGap()
-                LxSection(stringResource(R.string.also))
-                LxRow(
-                    stringResource(R.string.music_detection),
-                    if (musicOn) stringResource(R.string.music_detection_meta_on) else stringResource(R.string.music_detection_meta_off),
-                    icon = Icons.Filled.MusicNote, chevron = true,
-                ) { onPage(MorePage.Music) }
-                LxDivider()
-                LxRow(stringResource(R.string.hidden_windows), if (hidden == 0) stringResource(R.string.none) else "$hidden", icon = Icons.Filled.VisibilityOff, chevron = true) { onPage(MorePage.Hidden) }
-                LxDivider()
-                LxRow(stringResource(R.string.link_details), stringResource(R.string.link_details_meta), icon = Icons.Filled.Cable, chevron = true) { onPage(MorePage.Link) }
-            }
-        },
-        bottom = {
-            LxButton("?", enabled = false) {}
-            LxHints(listOf(Hint(stringResource(R.string.hint_tap), stringResource(R.string.hint_tap_chip))))
-        },
-    )
-}
-
-/** More › Desktop (frame P): the link, the fingerprint key, pairing; unpair in the band. */
-@Composable
-private fun DesktopPage(app: AppState, linkedSince: Long) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val client by Link.client.collectAsState()
     val st by (client?.state ?: remember { MutableStateFlow(ControlChannelClient.LinkState.Disconnected) }).collectAsState()
     val linked = st is ControlChannelClient.LinkState.Connected
     val speaksAuth = (st as? ControlChannelClient.LinkState.Connected)?.caps?.contains("auth") == true
     val enrol by DesktopAuth.enrol.collectAsState()
     val authErr by DesktopAuth.lastError.collectAsState()
-    val qrStatus by MainActivity.pairStatus.collectAsState()
     val forgetArm = rememberArm()
-    val unpairArm = rememberArm()
-    val pairing = rememberPairingState()
-    val strings = rememberPairingStrings()
-    var typing by remember { mutableStateOf(false) }
-    val lx = LxTheme.current
-    val time = remember(linkedSince) { if (linkedSince > 0) DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(linkedSince)) else null }
-    val viaLan = remember(app.host) { !app.host.contains(".ts.net") }
+    val hidden = desk.windows.count { !it.visible }
+    var musicOn by remember { mutableStateOf(MediaSessionListener.isAccessGranted(ctx)) }
+    LaunchedEffect(Unit) { musicOn = MediaSessionListener.isAccessGranted(ctx) }
 
     // Notifications: asked here, where the reason is on screen.
     var notifOk by remember {
@@ -182,29 +99,12 @@ private fun DesktopPage(app: AppState, linkedSince: Long) {
         active = true,
         top = {
             Column(Modifier.weight(1f)) {
-                LxWordmark(Names.host(app.host).ifBlank { stringResource(R.string.desktop) })
-                LxCaption(stringResource(R.string.more_desktop))
+                LxWordmark(stringResource(R.string.settings_title))
+                LxCaption(stringResource(R.string.paired_with, Names.host(app.host)))
             }
         },
         tile = {
-            Column(Modifier.verticalScroll(rememberScrollState()).alpha(if (typing) 0.45f else 1f)) {
-                LxSection(stringResource(R.string.link))
-                LxRow(
-                    if (linked) stringResource(R.string.linked) else stringResource(R.string.not_answering).replaceFirstChar(Char::uppercase),
-                    listOfNotNull(
-                        if (linked) (if (viaLan) stringResource(R.string.same_network) else stringResource(R.string.on_tailscale)) else null,
-                        time?.let { stringResource(R.string.since, it) },
-                    ).joinToString(" · ").ifBlank { null },
-                    icon = Icons.Filled.Computer,
-                )
-                if (!notifOk) {
-                    LxDivider()
-                    LxRow(stringResource(R.string.allow_notifications), stringResource(R.string.allow_notifications_meta), icon = Icons.Filled.Notifications, chevron = true) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-
-                LxSectionGap()
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 LxSection(stringResource(R.string.fingerprint), here = true)
                 when (enrol) {
                     DesktopAuth.Enrol.TRUSTED -> LxRow(stringResource(R.string.key_trusted), stringResource(R.string.key_trusted_meta), icon = Icons.Filled.Fingerprint)
@@ -235,6 +135,86 @@ private fun DesktopPage(app: AppState, linkedSince: Long) {
                 authErr?.let { LxStatus(it, StatusTone.Error) }
 
                 LxSectionGap()
+                LxSection(stringResource(R.string.notifications))
+                if (!notifOk) LxRow(stringResource(R.string.allow_notifications), stringResource(R.string.allow_notifications_meta), icon = Icons.Filled.Notifications, chevron = true) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else LxRow(stringResource(R.string.notifications_on), stringResource(R.string.notifications_on_meta), icon = Icons.Filled.Notifications)
+
+                LxSectionGap()
+                LxSection(stringResource(R.string.dial_section))
+                LxRow(stringResource(R.string.dial_band), stringResource(R.string.dial_band_meta), trailing = {
+                    val steps = listOf(120, 160, 200)
+                    LxChip("${app.dialBandDp} dp", on = true) {
+                        val next = steps[(steps.indexOf(app.dialBandDp).coerceAtLeast(0) + 1) % steps.size]
+                        app.dialBandDp = next; app.onDialChange(next, app.dialPosition, app.dialRight)
+                    }
+                })
+                LxDivider()
+                LxRow(stringResource(R.string.dial_position), stringResource(R.string.dial_position_meta), trailing = {
+                    val steps = listOf(30, 40, 50, 60, 70)
+                    LxChip("${app.dialPosition} %", on = true) {
+                        val next = steps[(steps.indexOf(app.dialPosition).coerceAtLeast(0) + 1) % steps.size]
+                        app.dialPosition = next; app.onDialChange(app.dialBandDp, next, app.dialRight)
+                    }
+                })
+
+                LxSectionGap()
+                LxSection(stringResource(R.string.also))
+                LxRow(
+                    stringResource(R.string.music_detection),
+                    if (musicOn) stringResource(R.string.music_detection_meta_on) else stringResource(R.string.music_detection_meta_off),
+                    icon = Icons.Filled.MusicNote, chevron = true,
+                ) { onPage(MorePage.Music) }
+                LxDivider()
+                LxRow(stringResource(R.string.hidden_windows), if (hidden == 0) stringResource(R.string.none) else "$hidden", icon = Icons.Filled.VisibilityOff, chevron = true) { onPage(MorePage.Hidden) }
+                LxDivider()
+                LxRow(stringResource(R.string.link_details), stringResource(R.string.link_details_meta), icon = Icons.Filled.Cable, chevron = true) { onPage(MorePage.Link) }
+            }
+        },
+        bottom = {
+            LxHints(listOf(Hint("◀", stringResource(R.string.hint_back))))
+        },
+    )
+}
+
+/** Link and pairing (the Desk page's row): the link, pairing again, unpair in the band. */
+@Composable
+fun PairingCard(app: AppState, linkedSince: Long) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val client by Link.client.collectAsState()
+    val st by (client?.state ?: remember { MutableStateFlow(ControlChannelClient.LinkState.Disconnected) }).collectAsState()
+    val linked = st is ControlChannelClient.LinkState.Connected
+    val qrStatus by MainActivity.pairStatus.collectAsState()
+    val unpairArm = rememberArm()
+    val pairing = rememberPairingState()
+    val strings = rememberPairingStrings()
+    var typing by remember { mutableStateOf(false) }
+    val lx = LxTheme.current
+    val time = remember(linkedSince) { if (linkedSince > 0) DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(linkedSince)) else null }
+    val viaLan = remember(app.host) { !app.host.contains(".ts.net") }
+    androidx.activity.compose.BackHandler(enabled = typing) { typing = false }
+
+    LxCard(
+        active = true,
+        top = {
+            Column(Modifier.weight(1f)) {
+                LxWordmark(stringResource(R.string.pairing_title))
+                LxCaption(Names.host(app.host).ifBlank { stringResource(R.string.desktop) })
+            }
+        },
+        tile = {
+            Column(Modifier.verticalScroll(rememberScrollState()).alpha(if (typing) 0.45f else 1f)) {
+                LxSection(stringResource(R.string.link), here = true)
+                LxRow(
+                    if (linked) stringResource(R.string.linked) else stringResource(R.string.not_answering).replaceFirstChar(Char::uppercase),
+                    listOfNotNull(
+                        if (linked) (if (viaLan) stringResource(R.string.same_network) else stringResource(R.string.on_tailscale)) else null,
+                        time?.let { stringResource(R.string.since, it) },
+                    ).joinToString(" · ").ifBlank { null },
+                    icon = Icons.Filled.Computer,
+                )
+                LxSectionGap()
                 LxSection(stringResource(R.string.pairing))
                 LxRow(stringResource(R.string.pair_again), stringResource(R.string.pair_again_meta), icon = Icons.Filled.QrCodeScanner, chevron = true) { openScanner(ctx) }
                 LxDivider()
@@ -248,16 +228,14 @@ private fun DesktopPage(app: AppState, linkedSince: Long) {
         },
         bottom = {
             if (typing) {
-                LxHints(listOf(Hint("◀", stringResource(R.string.hint_back_to_more))))
-                LxButton("◀", onClick = { typing = false })
+                LxHints(listOf(Hint("◀", stringResource(R.string.back_to_scan))))
                 if (pairing.complete(app.psk)) LxButton(stringResource(R.string.connect), ButtonKind.Primary, enabled = !pairing.searching) {
                     pairing.connect(ctx, app, scope, strings)
                 }
             } else {
-                LxButton("?", enabled = false) {}
                 LxHints(
                     if (unpairArm.armed) listOf(Hint(stringResource(R.string.hint_tap), stringResource(R.string.tap_again_to_unpair)))
-                    else listOf(Hint("◀", stringResource(R.string.hint_back_to_more)))
+                    else listOf(Hint("◀", stringResource(R.string.hint_back)))
                 )
                 LxButton(stringResource(R.string.unpair), ButtonKind.Danger, armed = unpairArm.armed) {
                     if (unpairArm.press()) { app.psk = ""; app.onPskChange("") }
@@ -296,7 +274,7 @@ private fun MusicPage(app: AppState) {
             }
         },
         bottom = {
-            LxHints(listOf(Hint("◀", stringResource(R.string.hint_back_to_more))))
+            LxHints(listOf(Hint("◀", stringResource(R.string.hint_back))))
             if (!granted) LxButton(stringResource(R.string.allow), ButtonKind.Primary) {
                 ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
                     putExtra(":settings:fragment_args_key", "com.lattice.app/com.lattice.app.MediaSessionListener")
@@ -361,7 +339,7 @@ private fun LinkPage(desk: Link.Desk) {
                 LxRow(stringResource(R.string.counts), trailing = { Value("${desk.workspaces.size} · ${desk.windows.size}") })
             }
         },
-        bottom = { LxHints(listOf(Hint("◀", stringResource(R.string.hint_back_to_more)))) },
+        bottom = { LxHints(listOf(Hint("◀", stringResource(R.string.hint_back)))) },
     )
 }
 

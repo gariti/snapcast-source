@@ -1,5 +1,9 @@
 package com.lattice.app
 
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
+
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +49,25 @@ class ConverseTile : TileService() {
         // From the lock screen this would prompt an agent with tools on the
         // desktop for whoever holds the phone: unlock first (TileGuard).
         runUnlocked {
-            if (Conversation.gate.value == ConvProtocol.Gate.Ready) Conversation.toggle(this)
+            if (Conversation.gate.value != ConvProtocol.Gate.Ready) return@runUnlocked
+            val last = Prefs.of(this).getString(Prefs.KEY_LAST_PAGE, null)
+            if (!ConversationService.active.value && Link.sessAvailable.value && last?.startsWith("s:") == true) {
+                // The app on the last session page, in conversation mode. Through the
+                // non-exported OpenActivity: tapping the tile IS the user's gesture.
+                openApp(OpenActivity.intent(this, null, converse = true))
+            } else {
+                Conversation.target = null
+                Conversation.toggle(this)
+            }
+        }
+    }
+
+    private fun openApp(i: Intent) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            startActivityAndCollapse(PendingIntent.getActivity(this, 7, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        } else {
+            @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
+            startActivityAndCollapse(i)
         }
     }
 

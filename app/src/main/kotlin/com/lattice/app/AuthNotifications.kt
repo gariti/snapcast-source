@@ -69,7 +69,9 @@ object AuthNotifications {
             "unlock" -> context.getString(R.string.unlock_q, host)
             "sudo" -> context.getString(R.string.sudo_q, host)
             "test" -> context.getString(R.string.test_q, host)
-            else -> context.getString(R.string.polkit_q, c.message.ifBlank { c.action })
+            "sess" -> c.message.takeIf { it.isNotBlank() }?.let { context.getString(R.string.sess_q_msg, host, it) } ?: context.getString(R.string.sess_q, host)
+            "polkit" -> context.getString(R.string.polkit_q, c.message.ifBlank { c.action })
+            else -> c.message.takeIf { it.isNotBlank() }?.let { context.getString(R.string.polkit_q, it) } ?: context.getString(R.string.generic_q, host)
         }
         val body = buildString {
             append(question)

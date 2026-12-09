@@ -1,0 +1,226 @@
+package com.lattice.app
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.text.AnnotatedString
+import com.lattice.app.SessProtocol.Err
+import com.lattice.app.SessProtocol.Key
+import com.lattice.app.SessProtocol.Session
+import com.lattice.app.SessionLogic.ListRow
+import com.lattice.app.lx.LxAsk
+import com.lattice.app.lx.LxChip
+import com.lattice.app.lx.LxDoorRow
+import com.lattice.app.lx.LxMenu
+import com.lattice.app.lx.LxSect
+import com.lattice.app.lx.LxStatus
+import com.lattice.app.lx.LxTheme
+import com.lattice.app.lx.MenuItem
+import com.lattice.app.lx.StatusTone
+import kotlinx.coroutines.delay
+
+/**
+ * The session list (C1–C3): the desk's brokers grouped by host, each
+ * session a row with its state word and age; asleep ones dim, folded after
+ * two per broker. Tap = go there (waking it first). Long-press = Stop · End
+ * · Forget, the last two asking in red. The bottom band starts a session.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (Int) -> Unit, onGo: (Key) -> Unit) {
+    val lx = LxTheme.current
+    val ctx = LocalContext.current
+    val store = Link.sessions
+    val brokers by store.brokers.collectAsState()
+    val voice by store.voice.collectAsState()
+    var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var menuFor by remember { mutableStateOf<Session?>(null) }
+    var asking by remember { mutableStateOf<Pair<String, Session>?>(null) }
+    var status by remember { mutableStateOf<Pair<String, StatusTone>?>(null) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() / 1000 } }
+    LaunchedEffect(Unit) { store.refresh() }
+
+    fun say(r: SessProtocol.Reply) {
+        status = if (r.ok) null else when (r.err) {
+            Err.Auth -> ctx.getString(R.string.auth_not_given) to StatusTone.Warn
+            else -> (r.msg ?: r.errCode ?: ctx.getString(R.string.sess_failed)) to StatusTone.Error
+        }
+    }
+    fun open(s: Session) {
+        if (s.awake) onGo(s.key)
+        else store.wake(s.key) { r -> say(r); if (r.ok) onGo(s.key) }
+    }
+
+    // ── new session ─────────────────────────────────────────────────────
+    var text by rememberSaveable { mutableStateOf("") }
+    var pills by remember { mutableStateOf<SessProtocol.Pills?>(null) }
+    var repo by rememberSaveable { mutableStateOf<String?>(null) }
+    var host by rememberSaveable { mutableStateOf<String?>(null) }
+    var harness by rememberSaveable { mutableStateOf<String?>(null) }
+    var model by rememberSaveable { mutableStateOf<String?>(null) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    var starting by remember { mutableStateOf(false) }
+    LaunchedEffect(text.isNotEmpty()) {
+        if (text.isNotEmpty() && pills == null) store.pills { r, p ->
+            if (p != null) {
+                pills = p
+                repo = repo ?: p.last["repo"] ?: p.repos.firstOrNull()
+                host = host ?: p.last["host"] ?: p.hosts.firstOrNull { it.ok }?.id
+                harness = harness ?: p.last["harness"] ?: p.harnesses.firstOrNull()?.id
+                model = model ?: p.last["model"] ?: p.harnesses.firstOrNull { it.id == harness }?.model
+            } else say(r)
+        }
+    }
+    val dict = rememberDictation { t -> text = if (text.isBlank()) t else "$text $t" }
+    val dictating by DictationService.active.collectAsState()
+    val band = SessionLogic.listBand(text.isBlank(), voice, dictating && dict.mine)
+    fun start() {
+        val p = pills ?: return
+        val r0 = repo ?: return; val h = host ?: return; val hn = harness ?: return
+        starting = true
+        store.new(r0, h, hn, model ?: p.harnesses.firstOrNull { it.id == hn }?.model.orEmpty(), text.trim()) { r, k ->
+            starting = false
+            say(r)
+            if (r.ok && k != null) { text = ""; onGo(k) }
+        }
+    }
+
+    val linked = linkCaption(app)
+    PageFrame(
+        title = stringResource(R.string.app_name_lower),
+        caption = AnnotatedString(linked),
+        paneName = stringResource(R.string.all_sessions),
+        actions = actions, onTurn = onTurn,
+        bottom = {
+            status?.let { (t, tone) -> LxStatus(t, tone) }
+            dict.failure?.let { LxStatus(it, StatusTone.Error) }
+            if (text.isNotBlank() && pills != null) {
+                val p = pills!!
+                FlowRow(Modifier.fillMaxWidth().padding(bottom = lx.u(0.4f)), horizontalArrangement = Arrangement.spacedBy(lx.u(0.4f))) {
+                    LxChip(stringResource(R.string.pill_in, repo ?: "?"), on = picking == "repo") { picking = if (picking == "repo") null else "repo" }
+                    LxChip(stringResource(R.string.pill_on, p.hosts.firstOrNull { it.id == host }?.label ?: host ?: "?"), on = picking == "host") { picking = if (picking == "host") null else "host" }
+                    LxChip(stringResource(R.string.pill_with, listOfNotNull(harness, model).joinToString(" · ")), on = picking == "with") { picking = if (picking == "with") null else "with" }
+                }
+                when (picking) {
+                    "repo" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(lx.u(0.4f))) {
+                        p.repos.forEach { x -> LxChip(x, on = x == repo) { repo = x; picking = null } }
+                    }
+                    "host" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(lx.u(0.4f))) {
+                        p.hosts.forEach { x -> LxChip(x.label, on = x.id == host, enabled = x.ok) { host = x.id; picking = null } }
+                    }
+                    "with" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(lx.u(0.4f))) {
+                        p.harnesses.forEach { hh ->
+                            hh.models.ifEmpty { listOf(hh.model) }.forEach { m ->
+                                LxChip("${hh.id} · $m", on = hh.id == harness && m == model) { harness = hh.id; model = m; picking = null }
+                            }
+                        }
+                    }
+                }
+            }
+            PromptField(text, { text = it }, stringResource(R.string.new_session))
+            BandRow(if (dictating && dict.mine) stringResource(R.string.hearing_you) else null) {
+                band.right?.let { b ->
+                    when (b) {
+                        SessionLogic.Btn.Start -> BandButton(b, primary = true, live = false, enabled = !starting && pills != null) { start() }
+                        SessionLogic.Btn.Dictate -> BandButton(b, primary = true, live = band.rightLive, gesture = Modifier.dictateGesture(dict, true)) {
+                            if (dictating) dict.stop() else { dict.latched = true; dict.start() }
+                        }
+                        else -> BandButton(b, primary = true, live = false, enabled = false) {}
+                    }
+                }
+            }
+        },
+    ) {
+        val rows = SessionLogic.listRows(brokers, expanded)
+        if (rows.isEmpty()) {
+            Spacer(Modifier.weight(1f))
+            LxStatus(stringResource(R.string.no_sessions))
+            Spacer(Modifier.weight(1f))
+        } else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(rows, key = { r ->
+                when (r) {
+                    is ListRow.Heading -> "h:${r.b}"
+                    is ListRow.Row -> "s:${r.session.b}/${r.session.name}"
+                    is ListRow.Folded -> "f:${r.b}"
+                }
+            }) { r ->
+                when (r) {
+                    is ListRow.Heading -> LxSect(
+                        if (r.ok) r.host else stringResource(R.string.broker_down, r.host), dim = !r.ok,
+                        modifier = Modifier.padding(top = lx.u(0.5f)),
+                    )
+                    is ListRow.Row -> {
+                        val s = r.session
+                        val word = SessionLogic.stateWord(s.state)
+                        val age = SessionLogic.age(now, s.at)
+                        LxDoorRow(
+                            title = s.title.ifBlank { s.name },
+                            caption = listOf(word, age, s.repo).filter { it.isNotBlank() }.joinToString(" · "),
+                            trailing = if (s.state == "needs-you") word else null,
+                            trailingColor = lx.roles.caution,
+                            dim = r.dim,
+                            longClickLabel = stringResource(R.string.session_verbs),
+                            onLongClick = { menuFor = s },
+                        ) { open(s) }
+                    }
+                    is ListRow.Folded -> LxDoorRow(stringResource(R.string.more_asleep, r.count), trailing = "▸", dim = true) {
+                        expanded = expanded + r.b
+                    }
+                }
+            }
+        }
+    }
+
+    // Long-press: the session's verbs; End and Forget ask in red.
+    val m = menuFor
+    LxMenu(
+        shown = m != null,
+        title = m?.let { it.title.ifBlank { it.name } } ?: "",
+        items = if (m == null) emptyList() else listOfNotNull(
+            if (m.awake) MenuItem(stringResource(R.string.stop_session), stringResource(R.string.stop_caption)) { store.stop(m.key) { say(it) } } else null,
+            if (m.awake) MenuItem(stringResource(R.string.end_session), stringResource(R.string.end_caption), danger = true) { asking = "end" to m } else null,
+            MenuItem(stringResource(R.string.forget_session), stringResource(R.string.forget_caption), danger = true) { asking = "forget" to m },
+        ),
+        onDismiss = { menuFor = null },
+    )
+    val a = asking
+    Box(Modifier.fillMaxSize()) {
+        LxAsk(
+            shown = a != null,
+            title = if (a?.first == "forget") stringResource(R.string.forget_ask, a.second.title.ifBlank { a.second.name })
+            else stringResource(R.string.end_ask, a?.second?.let { it.title.ifBlank { it.name } } ?: ""),
+            body = stringResource(if (a?.first == "forget") R.string.forget_ask_body else R.string.end_ask_body),
+            keep = stringResource(R.string.keep),
+            confirm = stringResource(if (a?.first == "forget") R.string.forget else R.string.end),
+            onKeep = { asking = null },
+            onConfirm = {
+                val (op, s) = a ?: return@LxAsk
+                asking = null
+                if (op == "forget") store.forget(s.key) { say(it) } else store.end(s.key) { say(it) }
+            },
+        )
+    }
+}

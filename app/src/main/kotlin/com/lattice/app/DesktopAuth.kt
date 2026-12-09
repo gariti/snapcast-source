@@ -58,6 +58,7 @@ object DesktopAuth {
                 "sudo" -> "sudo on $host"
                 "polkit" -> "$host asks permission"
                 "test" -> "Test from $host"
+                "sess" -> "$host asks about an agent session"
                 else -> "$host asks: $kind"
             }
     }

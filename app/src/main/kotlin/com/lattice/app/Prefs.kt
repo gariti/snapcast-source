@@ -21,14 +21,6 @@ object Prefs {
     const val KEY_PSK = "pairing_psk"
     const val KEY_SLOT = "slot_index"
     const val KEY_PARTY_MODE = "party_mode"
-    /** Mirror capture rate in frames per second (1..15); 4 is the default. */
-    const val KEY_MIRROR_FPS = "mirror_fps"
-    const val DEFAULT_MIRROR_FPS = 4
-    /** Seconds without a touch before the mirror pauses; 0 = never. */
-    const val KEY_MIRROR_IDLE_S = "mirror_idle_s"
-    const val DEFAULT_MIRROR_IDLE_S = 60
-    /** Keep mirroring on a metered (mobile data) network. */
-    const val KEY_MIRROR_ON_METERED = "mirror_on_metered"
     /** Terminal text size as a multiple of the width fit (0.5..4); 1 = fit. */
     const val KEY_TERM_ZOOM = "term_zoom"
     /** DesktopAuth.Enrol name: where the desktop-auth key stands with the desktop. */
@@ -36,6 +28,19 @@ object Prefs {
 
     /** Conversation mode: hands-free (tap to start / end) instead of hold-to-talk. Off by default. */
     const val KEY_CONV_HANDS_FREE = "conv_hands_free"
+
+    /** The session dial: the edge it was used on last ("right" / "left"). */
+    const val KEY_DIAL_EDGE = "dial_edge"
+    /** The dial's touch band height in dp (120..200; Android exempts at most 200 dp per edge). */
+    const val KEY_DIAL_BAND_DP = "dial_band_dp"
+    const val DEFAULT_DIAL_BAND_DP = 200
+    /** The band's centre as a percentage of the screen height (30..70). */
+    const val KEY_DIAL_POSITION = "dial_position"
+    const val DEFAULT_DIAL_POSITION = 50
+    /** The page on screen when the app last went away: "desk", "list" or "s:<b>/<s>". */
+    const val KEY_LAST_PAGE = "last_page"
+    /** Prompt drafts, one key per session: this prefix + "<b>/<s>". */
+    const val DRAFT_PREFIX = "draft:"
 
     fun of(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

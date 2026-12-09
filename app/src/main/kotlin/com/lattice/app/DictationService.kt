@@ -38,6 +38,7 @@ import kotlin.math.sqrt
 class DictationService : LifecycleService() {
 
     private var job: Job? = null
+    private var toSess = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -67,7 +68,10 @@ class DictationService : LifecycleService() {
 
         startInForeground()
         _active.value = true
-        Link.dict("start")
+        // A session page's microphone: the words come back in `dictr` for its
+        // field, and the desk types nothing (SESS-PROTOCOL § Conversation and dictation).
+        toSess = intent?.getStringExtra(EXTRA_TO) == "sess"
+        Link.dict("start", if (toSess) "sess" else null)
         job = lifecycleScope.launch(Dispatchers.IO) { record() }
         return START_NOT_STICKY
     }
@@ -100,7 +104,7 @@ class DictationService : LifecycleService() {
                     if (n <= 0) return
                     got += n
                 }
-                levelFlow.value = rms(buf)
+                levelFlow.value = rmsOf(buf)
                 Link.dictAudio(buf.copyOf())
                 if (System.currentTimeMillis() - started > MAX_MS) {
                     Log.i(TAG, "take hit the length cap")
@@ -115,16 +119,7 @@ class DictationService : LifecycleService() {
         }
     }
 
-    private fun rms(b: ByteArray): Float {
-        var acc = 0.0
-        var i = 0
-        while (i + 1 < b.size) {
-            val s = ((b[i + 1].toInt() shl 8) or (b[i].toInt() and 0xFF)).toShort().toInt()
-            acc += (s * s).toDouble()
-            i += 2
-        }
-        return (sqrt(acc / (b.size / 2)) / 32768.0).toFloat()
-    }
+    private fun rmsOf(b: ByteArray): Float = rms(b)
 
     private fun finish(cancel: Boolean) {
         val wasRecording = job?.isActive == true
@@ -133,7 +128,7 @@ class DictationService : LifecycleService() {
         if (wasRecording) Link.dict(if (cancel) "cancel" else "stop")
         // The words arrive later, on `dictr`. With the app in front the canvas
         // shows them; otherwise a notification does, with undo.
-        if (wasRecording && !cancel) {
+        if (wasRecording && !cancel && !toSess) {
             val app = applicationContext
             val window = Link.desk.value.focused?.let { Names.windowTitle(it) } ?: getString(R.string.into_the_desktop)
             resultScope.launch {
@@ -205,6 +200,35 @@ class DictationService : LifecycleService() {
         private val levelFlow = MutableStateFlow(0f)
         /** RMS of the last 100 ms block, 0..1, for the level meter. */
         val level: StateFlow<Float> = levelFlow.asStateFlow()
+
+        /** ACTION_START extra: `"sess"` = dictate into a session's prompt, not into the desk. */
+        const val EXTRA_TO = "to"
+
+        /** RMS of one block of s16le samples, 0..1. */
+        fun rms(b: ByteArray): Float {
+            var acc = 0.0
+            var i = 0
+            while (i + 1 < b.size) {
+                val v = ((b[i + 1].toInt() shl 8) or (b[i].toInt() and 0xFF)).toShort().toInt()
+                acc += (v * v).toDouble()
+                i += 2
+            }
+            return if (b.size < 2) 0f else (sqrt(acc / (b.size / 2)) / 32768.0).toFloat()
+        }
+
+        /** Start a take into a session's prompt field (the words return in `dictr`). */
+        fun startForSession(context: Context) {
+            if (_active.value) return
+            val app = context.applicationContext
+            app.startForegroundService(Intent(app, DictationService::class.java).setAction(ACTION_START).putExtra(EXTRA_TO, "sess"))
+        }
+
+        /** Stop and transcribe. */
+        fun stop(context: Context) {
+            if (!_active.value) return
+            val app = context.applicationContext
+            app.startService(Intent(app, DictationService::class.java).setAction(ACTION_STOP))
+        }
 
         /** Start a take, or stop and transcribe the one in flight. */
         fun toggle(context: Context) {

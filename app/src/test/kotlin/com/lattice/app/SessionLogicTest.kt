@@ -195,4 +195,32 @@ class SessionLogicTest {
         assertEquals(listOf("s0", "s1"), SessionLogic.attachKeys(1, pages).map { it.s })   // on the list: the first sessions
         assertEquals(listOf("s7", "s6"), SessionLogic.attachKeys(9, pages).map { it.s })
     }
+
+    // ---- deep links: what an intent may do -------------------------------------
+
+    private val known = listOf(Key("b1", "alpha"), Key("b1", "beta"), Key("b2", "beta"))
+    private fun req(s: String?, conv: Boolean, trusted: Boolean) = SessionLogic.OpenRequest(s, conv, trusted)
+
+    @Test fun anUntrustedIntentOnlyNavigatesAndNeverConverses() {
+        assertEquals(SessionLogic.Open.Page(Key("b1", "alpha"), false), SessionLogic.open(req("b1/alpha", true, false), null, known, true))
+        // Converse alone from outside: nothing at all (no last-page fallback, no mic).
+        assertEquals(SessionLogic.Open.Nothing, SessionLogic.open(req(null, true, false), "s:b1/alpha", known, true))
+    }
+
+    @Test fun theTrustedTileOpensTheLastPageConversing() {
+        assertEquals(SessionLogic.Open.Page(Key("b1", "alpha"), true), SessionLogic.open(req(null, true, true), "s:b1/alpha", known, true))
+        assertEquals(SessionLogic.Open.Nothing, SessionLogic.open(req(null, true, true), "list", known, true))
+    }
+
+    @Test fun anUnknownOrAmbiguousSessionOpensTheList() {
+        assertEquals(SessionLogic.Open.List, SessionLogic.open(req("b9/nope", false, false), null, known, true))
+        assertEquals(SessionLogic.Open.List, SessionLogic.open(req("beta", false, true), null, known, true))     // two brokers have one
+        assertEquals(SessionLogic.Open.Page(Key("b1", "alpha"), false), SessionLogic.open(req("alpha", false, true), null, known, true))
+        assertEquals(SessionLogic.Open.List, SessionLogic.open(req("x".repeat(300), false, false), null, known, true))
+    }
+
+    @Test fun itWaitsForTheListAndIgnoresNoRequest() {
+        assertEquals(SessionLogic.Open.Wait, SessionLogic.open(req("b1/alpha", false, false), null, known, false))
+        assertEquals(SessionLogic.Open.Nothing, SessionLogic.open(null, "s:b1/alpha", known, true))
+    }
 }

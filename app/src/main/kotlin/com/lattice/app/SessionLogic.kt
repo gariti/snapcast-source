@@ -234,4 +234,42 @@ object SessionLogic {
         val i = index - 2
         return listOf(i, i - 1, i + 1, i + 2).mapNotNull { pages.getOrNull(it) }.take(SessProtocol.MAX_ATTACHED)
     }
+
+    // ---- deep links ------------------------------------------------------------
+
+    /**
+     * A request to open a page, from an intent. [trusted] = it came through
+     * [OpenActivity] (not exported: only this app's own notification and tile
+     * can start it). [session] names "<b>/<s>" or a bare session name; null with
+     * [converse] = the last page.
+     */
+    data class OpenRequest(val session: String?, val converse: Boolean, val trusted: Boolean)
+
+    sealed class Open {
+        /** The session list has not loaded yet: decide when it has. */
+        data object Wait : Open()
+        /** Nothing to do. */
+        data object Nothing : Open()
+        data object List : Open()
+        data class Page(val key: SessProtocol.Key, val converse: Boolean) : Open()
+    }
+
+    /**
+     * What an open request may do. An untrusted request (any app can start
+     * MainActivity, the launcher) may only NAVIGATE to a session page that
+     * exists; it never starts conversation mode or anything else. Only a
+     * trusted one (the user tapped our tile) may open in conversation mode.
+     * A name that matches no known session (or more than one) opens the list.
+     */
+    fun open(req: OpenRequest?, lastPage: String?, known: kotlin.collections.List<SessProtocol.Key>, loaded: Boolean): Open {
+        if (req == null) return Open.Nothing
+        val converse = req.converse && req.trusted
+        val want = req.session?.takeIf { it.isNotBlank() && it.length <= 256 }
+            ?: if (converse) lastPage?.takeIf { it.startsWith("s:") }?.removePrefix("s:") else null
+        if (want == null) return if (req.session != null) Open.List else Open.Nothing
+        if (!loaded) return Open.Wait
+        val exact = known.firstOrNull { "${it.b}/${it.s}" == want }
+        val k = exact ?: known.filter { it.s == want }.singleOrNull() ?: return Open.List
+        return Open.Page(k, converse)
+    }
 }

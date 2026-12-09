@@ -6,16 +6,15 @@ import androidx.compose.runtime.setValue
 
 /** Everything the shell and its sheets share. Owned by MainActivity, seeded from prefs. */
 class AppState(
-    host: String, slotIndex: Int, partyMode: Boolean, psk: String, mirrorFps: Int,
-    mirrorIdleSeconds: Int, mirrorOnMetered: Boolean, termZoom: Float,
+    host: String, slotIndex: Int, partyMode: Boolean, psk: String, termZoom: Float,
+    dialBandDp: Int, dialPosition: Int, dialRight: Boolean, lastPage: String?,
     val onHostChange: (String) -> Unit,
     val onSlotChange: (Int) -> Unit,
     val onPartyModeChange: (Boolean) -> Unit,
     val onPskChange: (String) -> Unit,
-    val onMirrorFpsChange: (Int) -> Unit,
-    val onMirrorIdleChange: (Int) -> Unit,
-    val onMirrorOnMeteredChange: (Boolean) -> Unit,
     val onTermZoomChange: (Float) -> Unit,
+    val onDialChange: (bandDp: Int, position: Int, right: Boolean) -> Unit,
+    val onLastPageChange: (String) -> Unit,
     val onStartCapture: (String, Int, String) -> Unit,
     val onStopCapture: () -> Unit,
 ) {
@@ -23,9 +22,14 @@ class AppState(
     var slotIndex by mutableStateOf(slotIndex)
     var partyMode by mutableStateOf(partyMode)
     var psk by mutableStateOf(psk)
-    var mirrorFps by mutableStateOf(mirrorFps)
-    var mirrorIdleSeconds by mutableStateOf(mirrorIdleSeconds)
-    var mirrorOnMetered by mutableStateOf(mirrorOnMetered)
     /** Pinch zoom on the terminal, live while a pinch is in flight. */
     var termZoom by mutableStateOf(termZoom)
+    /** The dial's touch band: height (dp), centre (% of the height), and the edge used last. */
+    var dialBandDp by mutableStateOf(dialBandDp)
+    var dialPosition by mutableStateOf(dialPosition)
+    var dialRight by mutableStateOf(dialRight)
+    /** The page to open on: "desk", "list" or "s:<b>/<s>"; null = never opened (the list). */
+    var lastPage by mutableStateOf(lastPage)
+    /** A one-shot request from an intent (a notification, the Converse tile); [SessionLogic.open] says what it may do. */
+    var openRequest by mutableStateOf<SessionLogic.OpenRequest?>(null)
 }

@@ -83,7 +83,7 @@ object AgentNotifications {
         val openPi = PendingIntent.getActivity(
             context,
             notifId,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            OpenActivity.intent(context, from.ifBlank { null }, converse = false),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val n = NotificationCompat.Builder(context, CHANNEL_ID)

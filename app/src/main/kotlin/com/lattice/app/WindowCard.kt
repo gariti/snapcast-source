@@ -1,19 +1,20 @@
 package com.lattice.app
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Monitor
 import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.Visibility
@@ -25,39 +26,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import com.lattice.app.lx.Hint
+import com.lattice.app.lx.ButtonKind
+import com.lattice.app.lx.LxAsk
 import com.lattice.app.lx.LxButton
 import com.lattice.app.lx.LxCaption
 import com.lattice.app.lx.LxCard
-import com.lattice.app.lx.LxChip
-import com.lattice.app.lx.LxChips
 import com.lattice.app.lx.LxDivider
-import com.lattice.app.lx.LxHints
 import com.lattice.app.lx.LxRow
 import com.lattice.app.lx.LxSection
-import com.lattice.app.lx.LxSectionGap
 import com.lattice.app.lx.LxWordmark
 import org.json.JSONObject
 
 /**
- * Everything about the window in front of you, one tap behind its name:
- * what to SHOW (this window, or a whole display; the terminal or its
- * picture) and what to DO to it — the compositor's verbs as rows with a
- * plain-words hint, never niri's names.
+ * What to DO to one desk window (a long-press on its row): the compositor's
+ * verbs as rows with a plain-words hint, never niri's names, and Close, which
+ * asks in red.
  */
 @Composable
 fun WindowCard(
     desk: Link.Desk,
-    prefs: CanvasPrefs,
-    agentSession: String?,
-    termMode: Boolean,
-    webPage: WebPage?,
-    webMode: Boolean,
+    id: Long?,
     enabled: Boolean,
     onDone: () -> Unit,
 ) {
-    val w = desk.focused
+    val w = desk.windows.firstOrNull { it.id == id } ?: desk.focused
     var moveOpen by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
 
     fun unit(name: String) = JSONObject().put(name, JSONObject())
     /** The verbs that act on the focused column focus the window first — they have no window argument. */
@@ -68,41 +62,24 @@ fun WindowCard(
         onDone()
     }
 
+    Box {
     LxCard(
         active = true,
         top = {
             Column(Modifier.weight(1f)) {
-                LxWordmark(stringResource(R.string.window))
-                LxCaption(w?.let { Names.windowTitle(it) } ?: stringResource(R.string.focus_something))
+                LxWordmark(w?.let { Names.windowTitle(it) } ?: stringResource(R.string.window))
+                LxCaption(w?.let { Names.windowKind(it) } ?: stringResource(R.string.focus_something))
             }
         },
         tile = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                LxSection(stringResource(R.string.show), here = true)
-                LxChips {
-                    // On an agent window the two modes sit side by side; on a
-                    // page likewise. Everywhere else "this window" is the mirror.
-                    when {
-                        agentSession != null && !prefs.wholeOutput -> {
-                            LxChip(stringResource(R.string.terminal), on = termMode) { prefs.mirrorFor = null }
-                            LxChip(stringResource(R.string.mirror), on = !termMode) { prefs.mirrorFor = agentSession }
-                        }
-                        webPage != null && !prefs.wholeOutput -> {
-                            LxChip(stringResource(R.string.page), on = webMode) { prefs.mirrorForWeb = null }
-                            LxChip(stringResource(R.string.mirror), on = !webMode) { prefs.mirrorForWeb = webPage.url }
-                        }
-                        else -> LxChip(stringResource(R.string.this_window), on = !prefs.wholeOutput) { prefs.wholeOutput = false }
-                    }
-                    desk.outputs.forEach { o ->
-                        LxChip(Names.display(o.name, desk.outputs), on = prefs.wholeOutput && prefs.output == o.name) {
-                            prefs.wholeOutput = true; prefs.output = o.name
-                        }
-                    }
-                }
-
                 if (w != null) {
-                    LxSectionGap()
-                    LxSection(stringResource(R.string.do_))
+                    LxSection(stringResource(R.string.do_), here = true)
+                    LxRow(stringResource(R.string.bring_to_front), icon = Icons.Filled.CenterFocusStrong, enabled = enabled) {
+                        if (!w.visible) Link.act("ShowWindow", "id" to w.id)
+                        Link.act("FocusWindow", "id" to w.id); onDone()
+                    }
+                    LxDivider()
                     LxRow(stringResource(R.string.fullscreen), icon = Icons.Filled.Fullscreen, enabled = enabled) {
                         Link.act("FullscreenWindow", "id" to w.id); onDone()
                     }
@@ -145,10 +122,18 @@ fun WindowCard(
             }
         },
         bottom = {
-            LxButton("?", enabled = false) {}
-            LxHints(listOf(Hint("◀", stringResource(R.string.hint_back))))
-            if (prefs.mirrorOn) LxButton(stringResource(R.string.pause), icon = Icons.Filled.Pause) { prefs.mirrorOn = false }
-            else LxButton(stringResource(R.string.resume), icon = Icons.Filled.PlayArrow, pressed = true) { prefs.mirrorOn = true }
+            Spacer(Modifier.weight(1f))
+            // Close is the one destructive verb: it asks, in red.
+            if (w != null) LxButton(stringResource(R.string.close), ButtonKind.Danger, enabled = enabled, contentDescription = stringResource(R.string.close_x, Names.windowTitle(w))) { asking = true }
         },
     )
+    if (w != null) LxAsk(
+        shown = asking,
+        title = stringResource(R.string.close_ask, Names.windowTitle(w)),
+        body = stringResource(R.string.close_ask_body),
+        keep = stringResource(R.string.keep), confirm = stringResource(R.string.close),
+        onKeep = { asking = false },
+        onConfirm = { asking = false; Link.act("CloseWindow", "id" to w.id); onDone() },
+    )
+    }
 }

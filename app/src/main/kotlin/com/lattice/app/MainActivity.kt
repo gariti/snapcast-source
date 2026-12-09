@@ -88,14 +88,14 @@ class MainActivity : ComponentActivity() {
         // below so the freshly stored code/host seed the UI's initial values.
         handlePairIntent(intent)
 
+        com.lattice.app.lx.ThemeStore.init(this)
+        Drafts.load(this, Link.sessions)
+
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val initialSlotIdx = prefs.getInt(KEY_SLOT, 0).coerceIn(0, SLOT_PORTS.size - 1)
         val initialHost = prefs.getString(KEY_HOST, DEFAULT_HOST) ?: DEFAULT_HOST
         val initialPartyMode = prefs.getBoolean(KEY_PARTY_MODE, false)
         val initialPsk = prefs.getString(KEY_PSK, "") ?: ""
-        val initialMirrorFps = prefs.getInt(Prefs.KEY_MIRROR_FPS, Prefs.DEFAULT_MIRROR_FPS).coerceIn(1, 15)
-        val initialMirrorIdle = prefs.getInt(Prefs.KEY_MIRROR_IDLE_S, Prefs.DEFAULT_MIRROR_IDLE_S).coerceIn(0, 3600)
-        val initialMirrorOnMetered = prefs.getBoolean(Prefs.KEY_MIRROR_ON_METERED, false)
         val initialTermZoom = prefs.getFloat(Prefs.KEY_TERM_ZOOM, 1f).coerceIn(TERM_ZOOM_MIN, TERM_ZOOM_MAX)
 
         // Persist the default host on first launch so MediaSessionBeaconService
@@ -106,21 +106,29 @@ class MainActivity : ComponentActivity() {
 
         val appState = AppState(
             host = initialHost, slotIndex = initialSlotIdx, partyMode = initialPartyMode, psk = initialPsk,
-            mirrorFps = initialMirrorFps, mirrorIdleSeconds = initialMirrorIdle, mirrorOnMetered = initialMirrorOnMetered,
             termZoom = initialTermZoom,
+            dialBandDp = prefs.getInt(Prefs.KEY_DIAL_BAND_DP, Prefs.DEFAULT_DIAL_BAND_DP).coerceIn(120, 200),
+            dialPosition = prefs.getInt(Prefs.KEY_DIAL_POSITION, Prefs.DEFAULT_DIAL_POSITION).coerceIn(30, 70),
+            dialRight = prefs.getString(Prefs.KEY_DIAL_EDGE, "right") != "left",
+            lastPage = prefs.getString(Prefs.KEY_LAST_PAGE, null),
             onHostChange = { host -> prefs.edit().putString(KEY_HOST, host).apply() },
             onSlotChange = { idx -> prefs.edit().putInt(KEY_SLOT, idx).apply() },
             onPartyModeChange = { enabled -> prefs.edit().putBoolean(KEY_PARTY_MODE, enabled).apply() },
             // Store the canonical (normalized) code so the HMAC key matches the
             // desktop byte-for-byte.
             onPskChange = { psk -> prefs.edit().putString(KEY_PSK, PairingCrypto.normalize(psk)).apply() },
-            onMirrorFpsChange = { fps -> prefs.edit().putInt(Prefs.KEY_MIRROR_FPS, fps).apply() },
-            onMirrorIdleChange = { s -> prefs.edit().putInt(Prefs.KEY_MIRROR_IDLE_S, s).apply() },
-            onMirrorOnMeteredChange = { on -> prefs.edit().putBoolean(Prefs.KEY_MIRROR_ON_METERED, on).apply() },
             onTermZoomChange = { z -> prefs.edit().putFloat(Prefs.KEY_TERM_ZOOM, z).apply() },
+            onDialChange = { band, pos, right ->
+                prefs.edit().putInt(Prefs.KEY_DIAL_BAND_DP, band).putInt(Prefs.KEY_DIAL_POSITION, pos)
+                    .putString(Prefs.KEY_DIAL_EDGE, if (right) "right" else "left").apply()
+            },
+            onLastPageChange = { p -> prefs.edit().putString(Prefs.KEY_LAST_PAGE, p).apply() },
             onStartCapture = ::startCapture,
             onStopCapture = ::stopCapture,
         )
+
+        state = appState
+        takeOpenRequest(intent)
 
         setContent {
             com.lattice.app.lx.LxTheme {
@@ -140,6 +148,8 @@ class MainActivity : ComponentActivity() {
         if (host.isNotBlank() && MediaSessionListener.isAccessGranted(this)) {
             MediaSessionBeaconService.start(this)
         }
+        // A trusted request whose activity was already on top (no new intent).
+        OpenGate.take()?.let { r -> state?.openRequest = r }
         armUnlockPrompt()
         foreground = true
     }
@@ -184,8 +194,33 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // Warm path: app already open when the QR was scanned. Store + verify,
         // then recreate so the Compose fields re-seed from the new prefs.
-        if (handlePairIntent(intent)) recreate()
+        if (handlePairIntent(intent)) { recreate(); return }
+        takeOpenRequest(intent)
     }
+
+    private var state: AppState? = null
+
+    /**
+     * A deep link into a session's page. The trusted one comes from
+     * [OpenActivity] (not exported) through [OpenGate]; extras on THIS
+     * (exported) activity's intent come from anyone, so they are marked
+     * untrusted and may only navigate to a session that exists
+     * ([SessionLogic.open]). The extras are cleared so a recreate does not
+     * replay them.
+     */
+    private fun takeOpenRequest(intent: Intent?) {
+        val st = state ?: return
+        OpenGate.take()?.let { st.openRequest = it; clearExtras(intent); return }
+        val session = intent?.getStringExtra(EXTRA_SESSION)
+        if (!session.isNullOrBlank()) st.openRequest = SessionLogic.OpenRequest(session, converse = false, trusted = false)
+        clearExtras(intent)
+    }
+
+    private fun clearExtras(intent: Intent?) {
+        if (intent?.extras == null) return
+        setIntent(Intent(this, MainActivity::class.java))
+    }
+
 
     /**
      * QR device flow: parse lattice://pair?v=1&code=…&host=<magicdns>&lan=<ip>
@@ -274,6 +309,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val DEFAULT_VRFY_PORT = 4905
+        /** Open this session's page ("<b>/<s>" or its name). From anyone: navigation only. */
+        const val EXTRA_SESSION = "com.lattice.app.SESSION"
 
         /** How long after opening the app an `unlock` challenge still counts as
          *  "you opened the app to unlock the desktop". */

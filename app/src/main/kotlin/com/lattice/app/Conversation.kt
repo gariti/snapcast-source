@@ -183,9 +183,10 @@ object Conversation {
         if (!handsFree && (_speaking.value || _state.value is ConvProtocol.State.Speaking)) hush()
         acquireWifi()
         val hint = ConvProtocol.sessionHint(Link.desk.value.windows)
-        Log.i(TAG, "conv start${if (handsFree) " hands-free" else ""} (session hint: ${hint ?: "none"})")
+        val to = target
+        Log.i(TAG, "conv start${if (handsFree) " hands-free" else ""} (session: ${to?.let { "${it.b}/${it.s}" } ?: "hint ${hint ?: "none"}"})")
         _state.value = ConvProtocol.State.Listening
-        return send(ConvProtocol.startFrame(hint, handsFree))
+        return send(ConvProtocol.startFrame(hint, handsFree, to?.b, to?.s))
     }
 
     internal fun takeAudio(pcm: ByteArray) { send(ConvProtocol.audioFrame(pcm)) }
@@ -213,6 +214,19 @@ object Conversation {
     }
 
     // ---- verbs for the tile and the button ------------------------------------
+
+    /**
+     * The Agent Session a conversation started from a session page belongs to
+     * (cap `sess`): `conv start` names it outright. Null = the desk's focused
+     * session (the tile with no page, as before).
+     */
+    @Volatile var target: SessProtocol.Key? = null
+
+    /** A session page's waveform: converse with [key], hands-free when the desk speaks it. */
+    fun talkTo(context: Context, key: SessProtocol.Key) {
+        target = key
+        talk(context)
+    }
 
     /** Press (or, hands-free, the Start tap): start a take. No-op unless the gate is open. */
     fun talk(context: Context) {

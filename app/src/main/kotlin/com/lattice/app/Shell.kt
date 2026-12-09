@@ -1,12 +1,22 @@
 package com.lattice.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,18 +25,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
@@ -40,187 +44,114 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import com.lattice.app.SessProtocol.Key
 import com.lattice.app.lx.ButtonKind
 import com.lattice.app.lx.Hint
 import com.lattice.app.lx.LxButton
 import com.lattice.app.lx.LxCaption
 import com.lattice.app.lx.LxCard
-import com.lattice.app.lx.LxDivider
 import com.lattice.app.lx.LxEmptyState
-import com.lattice.app.lx.LxField
 import com.lattice.app.lx.LxHints
-import com.lattice.app.lx.LxKey
-import com.lattice.app.lx.LxRow
-import com.lattice.app.lx.LxSection
-import com.lattice.app.lx.LxSectionGap
 import com.lattice.app.lx.LxStage
 import com.lattice.app.lx.LxStatus
+import com.lattice.app.lx.LxText
 import com.lattice.app.lx.LxTheme
-import com.lattice.app.lx.LxTitleDoor
 import com.lattice.app.lx.LxWordmark
-import com.lattice.app.lx.Marker
 import com.lattice.app.lx.StatusTone
-import com.lattice.app.lx.rememberArm
+import com.lattice.app.lx.Type
+import com.lattice.app.lx.lxBackdrop
+import com.lattice.app.lx.lxFocusRing
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
-import kotlin.math.abs
+
+/** A card that rises over the pages: the Desk page's doors and a window's verbs. */
+enum class Sheet { Keyboard, SendText, Sound, Pairing, Settings, Window }
+
+/** A page inside Settings. */
+enum class MorePage { Music, Hidden, Link }
 
 /**
- * What the canvas is showing. Hoisted out of the canvas itself because the
- * band, the Window card and the Keys card all need to read it.
- */
-class CanvasPrefs {
-    var wholeOutput by mutableStateOf(false)
-    var output by mutableStateOf<String?>(null)
-    var mirrorOn by mutableStateOf(true)
-    var mirrorFor by mutableStateOf<String?>(null)
-    var mirrorForWeb by mutableStateOf<String?>(null)
-}
-
-/** The second card on the stage, if any. */
-enum class Sheet { Window, Keys, Say, Ears, More, Gestures }
-
-/** A page inside the More card. */
-enum class MorePage { Desktop, Music, Hidden, Link }
-
-/**
- * The app: a STAGE with one card — the window the desktop has focused — and,
- * when you ask for one, a second card that rises under it. No rail, no tab
- * bar: the canvas card's own bands hold every command, the canvas swipes
- * between windows. The desktop's own shape (a Card App), on a phone.
+ * The app: one STAGE of pages on the bare card (the desk's blurred wallpaper
+ * under a haze). Detent 0 is the Desk (everything the app did before
+ * sessions, minus the mirror), detent 1 the session list, then one page per
+ * awake Agent Session. The session dial on either edge turns between them.
+ * Before pairing, or while the desk does not answer, one card replaces the
+ * stage as before.
  */
 @Composable
 fun LatticeApp(app: AppState) {
-    val ctx = LocalContext.current
-    val prefs = remember { CanvasPrefs() }
-    val desk by Link.desk.collectAsState()
     val client by Link.client.collectAsState()
     val linkState by (client?.state ?: remember { MutableStateFlow(ControlChannelClient.LinkState.Disconnected) }).collectAsState()
     val bridgeUp by (client?.bridgeUp ?: remember { MutableStateFlow(false) }).collectAsState()
-    val dict by Link.dict.collectAsState()
 
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     var morePage by rememberSaveable { mutableStateOf<MorePage?>(null) }
+    var windowId by rememberSaveable { mutableStateOf<Long?>(null) }
     BackHandler(enabled = sheet != null) {
-        if (sheet == Sheet.More && morePage != null) morePage = null else sheet = null
+        if (sheet == Sheet.Settings && morePage != null) morePage = null else sheet = null
     }
 
     // ONE meaning of "linked": every surface gates on this.
-    val ready = bridgeUp &&
-        (linkState as? ControlChannelClient.LinkState.Connected)?.proto?.let { it >= 2 } == true
-    val focused = desk.focused
-
-    // When the link last came up, and when it last went — for "since 8:14".
+    val ready = bridgeUp && (linkState as? ControlChannelClient.LinkState.Connected)?.proto?.let { it >= 2 } == true
     var linkedSince by remember { mutableLongStateOf(0L) }
     var lostSince by remember { mutableLongStateOf(0L) }
     LaunchedEffect(ready) {
         val now = System.currentTimeMillis()
         if (ready) linkedSince = now else lostSince = now
     }
-
-    val agentSession = focused?.app
-        ?.takeIf { it.startsWith(AGENT_APP_PREFIX) }
-        ?.removePrefix(AGENT_APP_PREFIX)
-        ?.takeIf { it.isNotEmpty() }
-    val termMode = agentSession != null && !prefs.wholeOutput && prefs.mirrorFor != agentSession
-    val webPage = if (termMode) null else webPageFor(focused)
-    val webMode = webPage != null && !prefs.wholeOutput && prefs.mirrorForWeb != webPage.url
-    var webTitle by remember { mutableStateOf<String?>(null) }
-    val web = rememberWebController()
-
-    // A Say result lands on the canvas card's status line for 4 s.
-    var notice by remember { mutableStateOf<Pair<String, StatusTone>?>(null) }
-    val typedQuote = stringResource(R.string.typed_quote)
-    val couldNotHear = stringResource(R.string.could_not_hear)
-    LaunchedEffect(dict) {
-        when (val d = dict) {
-            is Link.DictState.Done -> { notice = typedQuote.format(d.text.take(60)) to StatusTone.Ok; Link.clearDict() }
-            is Link.DictState.Failed -> { notice = couldNotHear to StatusTone.Error; Link.clearDict() }
-            else -> {}
-        }
-    }
-    LaunchedEffect(notice) { if (notice != null) { kotlinx.coroutines.delay(4000); notice = null } }
-
     val paired = app.psk.isNotBlank()
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            // Every touch anywhere counts as "using it", so the mirror's idle
-            // timer only fires when the phone really is idle.
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent(PointerEventPass.Initial)
-                        Interaction.touch()
-                    }
-                }
-            },
-    ) {
-        LxStage(
-            Modifier
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
-        ) {
-            when {
-                !paired -> FirstRunCard(app, Modifier.weight(1f))
-                !ready && sheet != Sheet.More -> LinkLostCard(
-                    app = app, since = lostSince, modifier = Modifier.weight(1f),
-                    onMore = { sheet = Sheet.More; morePage = null },
-                )
-                else -> {
-                    val shrunk = sheet != null
-                    CanvasCard(
-                        app = app, prefs = prefs, desk = desk, ready = ready, web = web,
-                        agentSession = agentSession, termMode = termMode, webPage = webPage, webMode = webMode,
-                        webTitle = webTitle, onWebTitle = { webTitle = it },
-                        sheet = sheet,
-                        onSheet = { s -> sheet = if (sheet == s) null else s; if (s != Sheet.More) morePage = null },
-                        onCollapse = { sheet = null; morePage = null },
-                        shrunk = shrunk, notice = notice,
-                        modifier = if (shrunk) Modifier else Modifier.weight(1f),
-                    )
-                }
+    Box(Modifier.fillMaxSize().lxBackdrop()) {
+        when {
+            !paired -> LxStage(Modifier.stageInsets()) { FirstRunCard(app, Modifier.weight(1f)) }
+            !ready && sheet == null -> LxStage(Modifier.stageInsets()) {
+                LinkLostCard(app = app, since = lostSince, modifier = Modifier.weight(1f), onMore = { sheet = Sheet.Settings; morePage = null })
             }
+            else -> Stage(
+                app = app, ready = ready,
+                onSheet = { s, w -> sheet = s; windowId = w; if (s != Sheet.Settings) morePage = null },
+            )
+        }
 
-            // The second card, rendered for the LAST sheet asked for so the
-            // slide-out animates a full card, never an empty box.
-            var shown by remember { mutableStateOf(Sheet.Window) }
-            LaunchedEffect(sheet) { if (sheet != null) shown = sheet!! }
-            val rise by animateFloatAsState(if (sheet != null && paired) 1f else 0f, tween(LxTheme.current.fast), label = "rise")
-            if (paired && (sheet != null || rise > 0.01f)) {
-                val lx = LxTheme.current
-                val travel = with(LocalDensity.current) { lx.u(2f).toPx() }
-                Box(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = rise; translationY = (1f - rise) * travel }) {
+        // The card a door opens, over the pages; rendered for the LAST sheet so the hide animates a full card.
+        var shown by remember { mutableStateOf(Sheet.Settings) }
+        LaunchedEffect(sheet) { sheet?.let { shown = it } }
+        val lx = LxTheme.current
+        val fade = tween<Float>(lx.fast)
+        AnimatedVisibility(
+            visible = paired && sheet != null,
+            enter = if (lx.reduceMotion) fadeIn(fade) else fadeIn(fade) + slideInVertically(tween(lx.fast)) { it / 12 },
+            exit = if (lx.reduceMotion) fadeOut(fade) else fadeOut(fade) + slideOutVertically(tween(lx.fast)) { it / 12 },
+        ) {
+            val desk by Link.desk.collectAsState()
+            LxStage(Modifier.stageInsets()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (shown) {
+                        Sheet.Keyboard -> KeysCard(ready = ready, termMode = DeskState.termSession != null, focused = desk.focused)
+                        Sheet.SendText -> SayCard(ready = ready, focused = desk.focused, onDone = { if (sheet == Sheet.SendText) sheet = null })
+                        Sheet.Sound -> EarsCard(app = app, ready = ready)
+                        Sheet.Pairing -> PairingCard(app = app, linkedSince = linkedSince)
+                        Sheet.Settings -> MoreCard(app = app, desk = desk, page = morePage, onPage = { morePage = it })
                         Sheet.Window -> WindowCard(
-                            desk = desk, prefs = prefs, agentSession = agentSession, termMode = termMode,
-                            webPage = webPage, webMode = webMode, enabled = ready,
-                            onDone = { Link.requestDesk() },
+                            desk = desk, id = windowId, enabled = ready,
+                            onDone = { sheet = null; Link.requestDesk() },
                         )
-                        Sheet.Keys -> KeysCard(ready = ready, termMode = termMode, focused = focused)
-                        Sheet.Say -> SayCard(ready = ready, focused = focused, onDone = { if (sheet == Sheet.Say) sheet = null })
-                        Sheet.Ears -> EarsCard(app = app, ready = ready)
-                        Sheet.More -> MoreCard(app = app, desk = desk, linkedSince = linkedSince, page = morePage, onPage = { morePage = it })
-                        Sheet.Gestures -> GesturesCard()
                     }
                 }
             }
@@ -228,230 +159,211 @@ fun LatticeApp(app: AppState) {
     }
 }
 
-/** Focus the next or previous window on the desktop: the swipe's verb, and its tappable twin. */
-private fun focusNeighbour(dir: Int) {
-    Link.act(JSONObject().put(if (dir < 0) "FocusWindowDownOrColumnRight" else "FocusWindowUpOrColumnLeft", JSONObject()))
+/** The stage's own insets: under the status bar, above the keyboard or the navigation bar. */
+@Composable
+fun Modifier.stageInsets(): Modifier = this
+    .windowInsetsPadding(WindowInsets.statusBars)
+    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+
+/** Which desk window, if any, the Desk page is showing here (terminal or page). Read by the keyboard sheet. */
+object DeskState {
+    var termSession by mutableStateOf<String?>(null)
 }
 
 /**
- * The canvas card: what the desktop has focused. The top band is the window's
- * name (the Window card's door) and the four commands (keys · say · ears ·
- * more); the tile is the picture, the text or the page, with the other
- * windows under it; the bottom band is `?`, ONE hint, and close.
+ * The pages and the dial. The session pages come from [Sessions.pages]
+ * (frozen while a session page or the dial is up, so nothing reorders under
+ * the thumb); the current page and its neighbours stay attached (four at
+ * most); the page on screen is remembered across launches.
  */
 @Composable
-private fun CanvasCard(
-    app: AppState,
-    prefs: CanvasPrefs,
-    desk: Link.Desk,
-    ready: Boolean,
-    web: WebController,
-    agentSession: String?,
-    termMode: Boolean,
-    webPage: WebPage?,
-    webMode: Boolean,
-    webTitle: String?,
-    onWebTitle: (String?) -> Unit,
-    sheet: Sheet?,
-    onSheet: (Sheet) -> Unit,
-    onCollapse: () -> Unit,
-    shrunk: Boolean,
-    notice: Pair<String, StatusTone>?,
-    modifier: Modifier = Modifier,
-) {
+private fun Stage(app: AppState, ready: Boolean, onSheet: (Sheet, Long?) -> Unit) {
+    val ctx = LocalContext.current
     val lx = LxTheme.current
-    val focused = desk.focused
-    val ws = focused?.workspace?.let { id -> desk.workspaces.firstOrNull { it.id == id } }
-    val termScreen by Link.term.collectAsState()
-    val convGate by Conversation.gate.collectAsState()
-    val closeArm = rememberArm()
+    val sessOk by Link.sessAvailable.collectAsState()
+    val brokers by Link.sessions.brokers.collectAsState()
+    var dialOut by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<Int?>(null) }
+    var savedKey by rememberSaveable { mutableStateOf(app.lastPage ?: "list") }
 
-    val title = when {
-        prefs.wholeOutput -> prefs.output?.let { Names.display(it, desk.outputs) } ?: stringResource(R.string.whole_display)
-        focused == null -> stringResource(R.string.no_window)
-        webMode && webTitle != null -> webTitle
-        else -> Names.windowTitle(focused)
+    val onSession = savedKey.startsWith("s:")
+    val pages: List<SessProtocol.Session> = remember(brokers, sessOk, onSession || dialOut) {
+        if (sessOk) Link.sessions.pages(frozen = onSession || dialOut) else emptyList()
     }
-    // The caption is workspace · fps only: short enough never to truncate.
-    val caption = when {
-        prefs.wholeOutput -> stringResource(R.string.whole_display)
-        focused == null -> stringResource(R.string.focus_something)
-        termMode -> "${stringResource(R.string.agent_session)} · ${(app.termZoom * 100).toInt()} %"
-        webMode -> listOfNotNull(stringResource(R.string.web_page), Names.workspace(ws)).joinToString(" · ")
-        else -> listOfNotNull(
-            Names.workspace(ws),
-            if (!prefs.mirrorOn) stringResource(R.string.paused) else "${app.mirrorFps} ${stringResource(R.string.fps)}",
-        ).joinToString(" · ")
+    val keys = pages.map { it.key }
+    val n = 2 + keys.size
+    // A remembered session that is gone (asleep, ended) falls back to the list.
+    val index = SessionLogic.indexOf(savedKey, keys).coerceIn(0, n - 1)
+    fun go(i: Int) {
+        val k = SessionLogic.pageKey(i.coerceIn(0, n - 1), keys)
+        savedKey = k
+        app.lastPage = k
+        app.onLastPageChange(k)
     }
 
-    // ONE hint: the least guessable gesture on this surface.
-    val hint: Hint? = when {
-        closeArm.armed -> Hint(stringResource(R.string.hint_tap), stringResource(R.string.tap_again_to_close))
-        !prefs.mirrorOn && !termMode && !webMode -> Hint(stringResource(R.string.hint_tap), stringResource(R.string.hint_pill_resume))
-        termMode -> Hint(stringResource(R.string.hint_drag), stringResource(R.string.hint_history))
-        webMode -> null
-        else -> Hint(stringResource(R.string.hint_hold), stringResource(R.string.hint_right_click))
+    // Deep links: a notification or the Converse tile names a session.
+    var converseOn by remember { mutableStateOf<Key?>(null) }
+    var pendingPage by remember { mutableStateOf<Key?>(null) }
+    LaunchedEffect(app.openRequest, brokers) {
+        val known = brokers.flatMap { br -> br.sessions.filter { it.awake }.map { it.key } }
+        when (val o = SessionLogic.open(app.openRequest, app.lastPage, known, loaded = brokers.isNotEmpty())) {
+            SessionLogic.Open.Wait -> return@LaunchedEffect
+            SessionLogic.Open.Nothing -> {}
+            SessionLogic.Open.List -> go(SessionLogic.LIST)
+            is SessionLogic.Open.Page -> {
+                pendingPage = o.key
+                if (o.converse) converseOn = o.key
+            }
+        }
+        app.openRequest = null
+    }
+    // The page appears once the store lists it as a page; then go there.
+    LaunchedEffect(pendingPage, keys) {
+        val k = pendingPage ?: return@LaunchedEffect
+        val i = keys.indexOf(k)
+        if (i >= 0) { go(i + 2); pendingPage = null }
     }
 
-    var termKeyboard by remember { mutableStateOf(false) }
-    LaunchedEffect(termMode) { if (!termMode) termKeyboard = false }
+    val shown = preview ?: index
+    LaunchedEffect(shown, keys, sessOk) {
+        if (sessOk) Link.sessions.attachOnly(SessionLogic.attachKeys(shown, keys))
+    }
 
-    // Web: "signed out here", once per site.
-    val seenSites = remember { mutableSetOf<String>() }
-    val site = webPage?.url?.let { runCatching { java.net.URI(it).host }.getOrNull() }
-    var signedOutNote by remember { mutableStateOf(false) }
-    LaunchedEffect(site, webMode) { signedOutNote = webMode && site != null && seenSites.add(site) }
-
-    // TalkBack's custom actions on the picture: every gesture's tappable twin.
-    val aNext = stringResource(R.string.act_next_window); val aPrev = stringResource(R.string.act_prev_window)
-    val aRight = stringResource(R.string.act_right_click); val aIn = stringResource(R.string.act_zoom_in); val aOut = stringResource(R.string.act_zoom_out)
-    val aPause = stringResource(R.string.act_pause); val aResume = stringResource(R.string.act_resume)
-    var zoomRequest by remember { mutableStateOf(0) }
-    val pictureActions = listOf(
-        CustomAccessibilityAction(aNext) { focusNeighbour(-1); true },
-        CustomAccessibilityAction(aPrev) { focusNeighbour(1); true },
-        CustomAccessibilityAction(aRight) { Link.pointerIn(0.5f, 0.5f); Link.click("right"); true },
-        CustomAccessibilityAction(aIn) { zoomRequest++; true },
-        CustomAccessibilityAction(aOut) { zoomRequest--; true },
-        CustomAccessibilityAction(if (prefs.mirrorOn) aPause else aResume) { prefs.mirrorOn = !prefs.mirrorOn; true },
+    val titles = remember(pages) {
+        listOf(ctx.getString(R.string.desk_title), ctx.getString(R.string.all_sessions)) + pages.map { it.title.ifBlank { it.name } }
+    }
+    val states = listOf("", "") + pages.map { it.state }
+    val nextA = stringResource(R.string.act_next_session)
+    val prevA = stringResource(R.string.act_prev_session)
+    val actions = listOf(
+        CustomAccessibilityAction(nextA) { if (index < n - 1) { go(index + 1); true } else false },
+        CustomAccessibilityAction(prevA) { if (index > 0) { go(index - 1); true } else false },
     )
-    val pictureName = stringResource(R.string.picture_of, title)
+    val turn: (Int) -> Unit = { dir -> go(index + dir) }
 
-    LxCard(
-        modifier = modifier,
-        active = !shrunk,
-        top = {
-            LxTitleDoor(
-                title = title, caption = caption, unfold = !shrunk,
-                contentDescription = if (shrunk) stringResource(R.string.back_to_window_a11y, title) else stringResource(R.string.window_actions, title),
-                // On a page the picture owns its swipes, so ⇆ window is the title.
-                modifier = if (webMode && !shrunk) Modifier.pointerInput(Unit) {
-                    var dx = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { dx = 0f },
-                        onDragEnd = { if (abs(dx) > 72.dp.toPx()) focusNeighbour(if (dx < 0) -1 else 1) },
-                        onHorizontalDrag = { _, d -> dx += d },
-                    )
-                } else Modifier,
-            ) { if (shrunk) onCollapse() else onSheet(Sheet.Window) }
-            LxButton(null, icon = Icons.Filled.Keyboard, pressed = sheet == Sheet.Keys, contentDescription = stringResource(R.string.keys)) { onSheet(Sheet.Keys) }
-            LxButton(null, icon = Icons.Filled.Mic, pressed = sheet == Sheet.Say, contentDescription = stringResource(R.string.say)) { onSheet(Sheet.Say) }
-            LxButton(null, icon = Icons.Filled.Headphones, pressed = sheet == Sheet.Ears, contentDescription = stringResource(R.string.ears)) { onSheet(Sheet.Ears) }
-            LxButton(null, icon = Icons.Filled.Tune, pressed = sheet == Sheet.More, contentDescription = stringResource(R.string.more)) { onSheet(Sheet.More) }
-        },
-        tilePadding = if (shrunk) lx.u(0.5f) else lx.inset,
-        tile = {
-            if (webMode && webPage != null && !shrunk) {
-                // The page's address, as a field: tap to type another.
-                var editing by remember { mutableStateOf<String?>(null) }
-                LxField(
-                    stringResource(R.string.page_label), editing ?: prettyUrl(web.current.ifBlank { webPage.url }),
-                    { editing = it }, enabled = ready,
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
-                    onDone = { editing?.let { web.load(it) }; editing = null },
-                )
-                Spacer(Modifier.height(lx.u(0.5f)))
-            }
-            val surfaceModifier = when {
-                shrunk -> Modifier.fillMaxWidth().height(lx.u(3.2f)).clickable(role = Role.Button, onClickLabel = stringResource(R.string.hint_back_to_window)) { onCollapse() }
-                termMode || webMode -> Modifier.fillMaxWidth().weight(1f)
-                else -> Modifier.fillMaxWidth().heightIn(max = lx.u(22f))
-            }.semantics { contentDescription = pictureName; if (!shrunk && !webMode) customActions = pictureActions }
-            DesktopCanvas(
-                app = app, prefs = prefs, ready = ready, agentSession = agentSession, termMode = termMode,
-                webPage = webPage, webMode = webMode, web = web, onWebTitle = onWebTitle, compact = shrunk,
-                zoomRequest = zoomRequest,
-                modifier = surfaceModifier,
-            )
-            if (!shrunk && !termMode && !webMode) {
-                LxSectionGap()
-                WindowList(desk = desk, ws = ws, prefs = prefs, enabled = ready, modifier = Modifier.weight(1f, fill = true))
-            }
-            if (!shrunk && convGate == ConvProtocol.Gate.Ready) {
-                // Conversation mode: talk to the desktop's Agent Session.
-                Spacer(Modifier.height(lx.u(0.4f)))
-                ConverseControl()
-            }
-            if (!shrunk) {
-                Spacer(Modifier.height(lx.u(0.4f)))
-                val offDisplays = desk.outputs.filter { o -> desk.workspaces.none { it.output == o.name } }
-                val sOff = stringResource(R.string.display_off)
-                val (text, tone) = when {
-                    notice != null -> notice
-                    webMode && web.failure != null -> stringResource(R.string.page_did_not_load) to StatusTone.Error
-                    webMode && signedOutNote -> stringResource(R.string.signed_out_here) to StatusTone.Warn
-                    !prefs.mirrorOn && !termMode && !webMode -> stringResource(R.string.paused_status) to StatusTone.Info
-                    else -> (stringResource(R.string.linked) + offDisplays.joinToString("") { " · " + sOff.format(Names.display(it.name, desk.outputs).lowercase()) }) to StatusTone.Ok
+    Box(Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = shown,
+            transitionSpec = {
+                val fade = tween<Float>(lx.fast)
+                if (lx.reduceMotion || preview != null || dialOut) fadeIn(fade) togetherWith fadeOut(fade)
+                else {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(tween(lx.fast)) { it / 6 * dir } + fadeIn(fade)) togetherWith
+                        (slideOutHorizontally(tween(lx.fast)) { -it / 6 * dir } + fadeOut(fade))
                 }
-                LxStatus(text, tone)
-            }
-        },
-        between = if (termMode && !shrunk) {
-            {
-                TerminalKeyStrips(
-                    enabled = ready && termScreen != null,
-                    onInput = { Link.termInput(it) },
-                    keyboardOpen = termKeyboard,
-                    onKeyboard = { termKeyboard = !termKeyboard },
-                )
-            }
-        } else null,
-        bottom = if (shrunk) null else {
-            {
-                LxButton("?", contentDescription = stringResource(R.string.gestures), pressed = sheet == Sheet.Gestures) { onSheet(Sheet.Gestures) }
-                LxHints(listOfNotNull(hint))
-                if (webMode && webPage != null) {
-                    LxButton(null, icon = Icons.Filled.Refresh, contentDescription = stringResource(R.string.reload)) { web.reload() }
-                    LxButton(null, icon = Icons.Filled.DesktopWindows, contentDescription = stringResource(R.string.open_on_desktop)) {
-                        Link.act("Spawn", "command" to org.json.JSONArray(listOf("xdg-open", web.current.ifBlank { webPage.url })))
+            },
+            label = "page",
+        ) { i ->
+            Box(Modifier.fillMaxSize().alpha(if (preview != null) 0.55f else 1f)) {
+                when {
+                    i == SessionLogic.DESK -> DeskPage(app, ready, actions, turn, onSheet)
+                    !sessOk -> NoSessionsPage(app, actions, turn)
+                    i == SessionLogic.LIST -> ListPage(app, actions, turn, onGo = { k -> pendingPage = k })
+                    else -> keys.getOrNull(i - 2)?.let { k ->
+                        SessionPage(
+                            key = k, session = pages[i - 2], brokers = brokers, actions = actions, onTurn = turn,
+                            converse = converseOn == k, onConverseTaken = { converseOn = null },
+                            onGone = { go(SessionLogic.LIST) },
+                        )
                     }
-                }
-                LxButton(
-                    stringResource(R.string.close), ButtonKind.Danger,
-                    enabled = ready && focused != null, armed = closeArm.armed,
-                    contentDescription = stringResource(R.string.close_x, title),
-                ) {
-                    if (closeArm.press()) focused?.let { Link.act("CloseWindow", "id" to it.id) }
-                }
-            }
-        },
-    )
-}
-
-/** The other windows on this workspace, as rows: the visible twin of the swipe. */
-@Composable
-private fun WindowList(desk: Link.Desk, ws: Link.Workspace?, prefs: CanvasPrefs, enabled: Boolean, modifier: Modifier = Modifier) {
-    val windows = when {
-        prefs.wholeOutput -> desk.windows.filter { it.output == prefs.output }
-        ws != null -> desk.windowsOn(ws.id)
-        else -> desk.windows
-    }
-    val listName = stringResource(R.string.windows)
-    Column(modifier) {
-        LxSection(listName, badge = listOfNotNull(Names.workspace(ws), windows.size.toString()).joinToString(" · "), here = true)
-        Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
-                .semantics { contentDescription = listName; collectionInfo = CollectionInfo(windows.size, 1) },
-        ) {
-            windows.forEachIndexed { i, w ->
-                if (i > 0) LxDivider()
-                val kind = Names.windowKind(w)
-                LxRow(
-                    name = Names.windowTitle(w),
-                    meta = if (w.focused) "$kind · ${stringResource(R.string.showing)}" else if (!w.visible) "$kind · ${stringResource(R.string.hidden)}" else kind,
-                    marker = when {
-                        w.focused -> Marker.Attached
-                        !w.visible -> Marker.Exited
-                        w.app.startsWith(AGENT_APP_PREFIX) -> Marker.Background
-                        else -> Marker.Idle
-                    },
-                    current = w.focused, dim = !w.visible, enabled = enabled,
-                ) {
-                    if (!w.visible) Link.act("ShowWindow", "id" to w.id)
-                    Link.act("FocusWindow", "id" to w.id)
                 }
             }
         }
+
+        SessionDial(
+            app = app, n = n, index = index, titles = titles, states = states,
+            onOut = { dialOut = it; if (!it) preview = null },
+            onPreview = { preview = it },
+            onGo = { go(it) },
+        )
+    }
+}
+
+/**
+ * One page of the stage: the top band (title, the state line under it; a
+ * horizontal fling on it turns one page), the body, and the bottom band. The
+ * page is a pane for TalkBack, titled with what it is, and carries the
+ * "next / previous session" actions.
+ */
+@Composable
+fun PageFrame(
+    title: String,
+    caption: AnnotatedString,
+    paneName: String,
+    actions: List<CustomAccessibilityAction>,
+    onTurn: (Int) -> Unit,
+    onTitle: (() -> Unit)? = null,
+    titleAction: String? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    bottom: (@Composable ColumnScope.() -> Unit)? = null,
+    body: @Composable ColumnScope.() -> Unit,
+) {
+    val lx = LxTheme.current
+    val threshold = with(LocalDensity.current) { 72.dp.toPx() }
+    Column(
+        Modifier.fillMaxSize().stageInsets()
+            .padding(start = lx.u(1.1f), end = lx.u(1.1f), top = lx.u(0.6f), bottom = lx.u(0.6f))
+            .semantics { paneTitle = paneName; customActions = actions },
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = lx.u(3.1f)).padding(bottom = lx.u(0.7f))
+                .pointerInput(Unit) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onDragEnd = { val t = DialMath.fling(1, 3, dx, threshold); if (t != 1) onTurn(t - 1) },
+                        onHorizontalDrag = { _, d -> dx += d },
+                    )
+                },
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Column(
+                Modifier.weight(1f)
+                    .then(
+                        if (onTitle != null) Modifier.clickable(role = Role.Button, onClickLabel = titleAction, onClick = onTitle).lxFocusRing(true)
+                        else Modifier
+                    )
+                    .semantics(mergeDescendants = true) { contentDescription = "$title, $caption" },
+            ) {
+                LxText(title, Type.title, maxLines = 1)
+                LxText(caption.text, Type.caption, lx.ink3, maxLines = 1)
+            }
+            trailing?.invoke(this)
+        }
+        Column(Modifier.weight(1f).fillMaxWidth(), content = body)
+        if (bottom != null) Column(Modifier.fillMaxWidth().padding(top = lx.u(0.6f)), content = bottom)
+    }
+}
+
+/** No `sess` cap on this link: one card where the list and the session pages would be. */
+@Composable
+private fun NoSessionsPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (Int) -> Unit) {
+    val lx = LxTheme.current
+    PageFrame(
+        title = stringResource(R.string.all_sessions), caption = AnnotatedString(linkCaption(app)),
+        paneName = stringResource(R.string.all_sessions), actions = actions, onTurn = onTurn,
+    ) {
+        Spacer(Modifier.weight(1f))
+        LxEmptyState(
+            headline = stringResource(R.string.sess_need_tailnet),
+            footnote = stringResource(R.string.sess_need_tailnet_body),
+        )
+        Spacer(Modifier.height(lx.u(1f)))
+        Spacer(Modifier.weight(1f))
+    }
+}
+
+/** "linked · framework", "linked over Wi-Fi · framework", "not linked". */
+@Composable
+fun linkCaption(app: AppState): String {
+    val client by Link.client.collectAsState()
+    val st by (client?.state ?: remember { MutableStateFlow(ControlChannelClient.LinkState.Disconnected) }).collectAsState()
+    val host = Names.host(app.host)
+    return when (st) {
+        is ControlChannelClient.LinkState.Connected -> stringResource(R.string.linked_host, host)
+        ControlChannelClient.LinkState.Connecting -> stringResource(R.string.connecting_host, host)
+        else -> stringResource(R.string.not_linked_host, host)
     }
 }
 
@@ -505,7 +417,7 @@ private fun FirstRunCard(app: AppState, modifier: Modifier = Modifier) {
     )
 }
 
-/** Paired, not answering (frame L): keeps the desktop's name, retries on its own, offers More only. */
+/** Paired, not answering (frame L): keeps the desktop's name, retries on its own, offers Settings only. */
 @Composable
 private fun LinkLostCard(app: AppState, since: Long, modifier: Modifier = Modifier, onMore: () -> Unit) {
     val ctx = LocalContext.current
@@ -519,7 +431,7 @@ private fun LinkLostCard(app: AppState, since: Long, modifier: Modifier = Modifi
                 LxWordmark(host)
                 LxCaption(time?.let { stringResource(R.string.not_answering_since, it) } ?: stringResource(R.string.not_answering))
             }
-            LxButton(null, icon = Icons.Filled.Tune, contentDescription = stringResource(R.string.more), onClick = onMore)
+            LxButton(null, icon = Icons.Filled.Tune, contentDescription = stringResource(R.string.settings_title), onClick = onMore)
         },
         tile = {
             Spacer(Modifier.weight(1f))
@@ -540,58 +452,3 @@ private fun LinkLostCard(app: AppState, since: Long, modifier: Modifier = Modifi
         },
     )
 }
-
-/** The gesture sheet (frame N): every gesture, the cap in a gutter, and the tap that does the same. */
-@Composable
-private fun GesturesCard() {
-    val lx = LxTheme.current
-    @Composable fun G(cap: String, name: String, meta: String) {
-        LxRow(name, meta, trailing = null, marker = null, icon = null, modifier = Modifier)
-    }
-    LxCard(
-        active = true,
-        top = {
-            Column(Modifier.weight(1f)) {
-                LxWordmark(stringResource(R.string.gestures_title))
-                LxCaption(stringResource(R.string.gestures_caption))
-            }
-        },
-        tile = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                LxSection(stringResource(R.string.on_the_picture), here = true)
-                GestureRow(stringResource(R.string.hint_tap), stringResource(R.string.g_click), stringResource(R.string.g_click_m))
-                GestureRow(stringResource(R.string.hint_hold), stringResource(R.string.g_right), stringResource(R.string.g_right_m))
-                GestureRow(stringResource(R.string.g_hold_move), stringResource(R.string.g_drag), stringResource(R.string.g_drag_m))
-                GestureRow(stringResource(R.string.hint_swipe), stringResource(R.string.g_next), stringResource(R.string.g_next_m))
-                GestureRow(stringResource(R.string.hint_pinch), stringResource(R.string.g_zoom), stringResource(R.string.g_zoom_m))
-                GestureRow(stringResource(R.string.g_swipe_title), stringResource(R.string.g_next), stringResource(R.string.g_next_web_m))
-                LxSectionGap()
-                LxSection(stringResource(R.string.on_a_terminal))
-                GestureRow(stringResource(R.string.hint_drag), stringResource(R.string.g_history), stringResource(R.string.g_history_m))
-                GestureRow(stringResource(R.string.hint_pinch), stringResource(R.string.g_text_size), stringResource(R.string.g_text_size_m))
-            }
-        },
-        bottom = { LxHints(listOf(Hint("◀", stringResource(R.string.hint_back_to_window)))) },
-    )
-}
-
-/** One gesture row: the cap in a fixed gutter, what it does, its tappable twin. */
-@Composable
-private fun GestureRow(cap: String, name: String, meta: String) {
-    val lx = LxTheme.current
-    androidx.compose.foundation.layout.Row(
-        Modifier.fillMaxWidth().heightIn(min = lx.tap).clip(RoundedCornerShape(lx.radiusRow))
-            .semantics { contentDescription = "$cap: $name, $meta" },
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(lx.u(0.6f)),
-    ) {
-        Box(Modifier.fillMaxWidth(0.26f)) { LxKey(cap, k = 0.75f) }
-        Column(Modifier.weight(1f)) {
-            com.lattice.app.lx.LxText(name, com.lattice.app.lx.Type.body.copy(weight = androidx.compose.ui.text.font.FontWeight.Normal))
-            com.lattice.app.lx.LxText(meta, com.lattice.app.lx.Type.caption, lx.ink(com.lattice.app.lx.Alpha.secondary), maxLines = 2)
-        }
-    }
-}
-
-private val Int.dp get() = androidx.compose.ui.unit.Dp(this.toFloat())
-@Suppress("unused") private val keepNotifications = Icons.Filled.Notifications

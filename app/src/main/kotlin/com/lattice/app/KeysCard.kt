@@ -186,7 +186,7 @@ fun KeysCard(ready: Boolean, termMode: Boolean, focused: Link.Win?) {
                 }
 
                 LxSectionGap()
-                LxSection(stringResource(R.string.keys_title), badge = stringResource(R.string.next_key_latch))
+                LxSection(stringResource(R.string.keys_section), badge = stringResource(R.string.next_key_latch))
                 KeyboardGrid(
                     enabled = ready, mods = mods, typing = typing, fKeys = fKeys,
                     onKey = ::send, onLetters = { typing = !typing }, onFKeys = { fKeys = !fKeys },

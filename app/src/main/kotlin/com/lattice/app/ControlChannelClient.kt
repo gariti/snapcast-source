@@ -651,7 +651,7 @@ class ControlChannelClient(
         // INDEPENDENT — both foss and play ship exactly these.
         private val CLIENT_CAPS = listOf(
             "media", "np", "cmd", "spectrum-udp", "pcm-party", "art",
-            "audio", "desk", "act", "thumb", "input", "mirror", "dict", "listen",
+            "audio", "desk", "act", "input", "dict", "listen",
             // Terminal mode: reading and typing into a dispatched agent's tmux
             // session instead of mirroring a picture of its window.
             "term",
@@ -667,6 +667,8 @@ class ControlChannelClient(
             "conv-hf",
             // Agent Sessions: sess out, sessr/sesse in (SessProtocol, Sessions).
             "sess",
+            // The desk's live theme: theme in (lx/ThemeStore). Nothing goes out.
+            "theme",
         )
         /** Timing for "no session": not playing, nothing known. */
         private val NO_TIMING = PlaybackClock.Timing(

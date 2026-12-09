@@ -123,7 +123,11 @@ class AuthPromptActivity : FragmentActivity() {
             "unlock" -> stringResource(R.string.unlock_q, host)
             "sudo" -> stringResource(R.string.sudo_q, host)
             "test" -> stringResource(R.string.test_q, host)
-            else -> stringResource(R.string.polkit_q, c.message.ifBlank { c.action })
+            // An Agent Session gated op (new / end / forget) from this phone.
+            "sess" -> c.message.takeIf { it.isNotBlank() }?.let { stringResource(R.string.sess_q_msg, host, it) } ?: stringResource(R.string.sess_q, host)
+            "polkit" -> stringResource(R.string.polkit_q, c.message.ifBlank { c.action })
+            // A kind this version does not know still asks, in plain words.
+            else -> c.message.takeIf { it.isNotBlank() }?.let { stringResource(R.string.polkit_q, it) } ?: stringResource(R.string.generic_q, host)
         }
 
         LxStage(Modifier.windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars)) {

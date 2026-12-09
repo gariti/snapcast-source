@@ -48,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -98,17 +100,17 @@ fun LxText(
 ) {
     val lx = LxTheme.current
     Text(
-        if (uppercase) text.uppercase() else text,
+        if (uppercase || role.caps) text.uppercase() else text,
         modifier,
         color = color,
-        fontFamily = lx.face,
+        fontFamily = if (role.mono) lx.mono else lx.face,
         fontSize = lx.sp(role),
         fontWeight = role.weight,
         letterSpacing = role.tracking,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         textAlign = align,
-        lineHeight = lx.sp(role) * 1.3f,
+        lineHeight = lx.sp(role) * role.lineHeight,
     )
 }
 
@@ -134,33 +136,51 @@ fun LxCaption(text: String, modifier: Modifier = Modifier, maxLines: Int = 1) {
 @Composable
 fun LxStage(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val lx = LxTheme.current
-    val r = lx.roles
     Column(
         modifier
             .fillMaxSize()
-            .background(r.ground)
-            .background(
-                Brush.radialGradient(
-                    listOf(r.wallpaper1.copy(alpha = 0.55f), Color.Transparent),
-                    center = Offset(0.2f, 0.1f) * 2000f, radius = 1400f,
-                )
-            )
-            .background(
-                Brush.radialGradient(
-                    listOf(r.wallpaper3.copy(alpha = 0.45f), Color.Transparent),
-                    center = Offset(0.9f, 0.45f) * 2000f, radius = 1300f,
-                )
-            )
-            .background(
-                Brush.radialGradient(
-                    listOf(r.wallpaper2.copy(alpha = 0.4f), Color.Transparent),
-                    center = Offset(0.5f, 1.05f) * 2000f, radius = 1500f,
-                )
-            )
+            .lxBackdrop()
             .padding(horizontal = lx.u(0.7f), vertical = lx.u(0.5f)),
         verticalArrangement = Arrangement.spacedBy(lx.u(0.5f)),
         content = content,
     )
+}
+
+/**
+ * The bare card's ground: a soft wash of the desk's three wallpaper colours
+ * (its blurred wallpaper, in four elliptical pools) under a haze of the ground
+ * at 62 %. Drawn once per size or theme change, never animated.
+ */
+@Composable
+fun Modifier.lxBackdrop(): Modifier {
+    val r = LxTheme.current.roles
+    return this.drawWithCache {
+        val w = size.width; val h = size.height
+        val base = androidx.compose.ui.graphics.lerp(r.ground, r.wallpaper1, 0.1f)
+        // (centre x, centre y, radius x, radius y) as fractions, colour, strength: the mockup's .phone.
+        val pools = listOf(
+            floatArrayOf(0.12f, 0.08f, 0.70f, 0.38f) to r.wallpaper1.copy(alpha = 0.85f),
+            floatArrayOf(0.96f, 0.30f, 0.60f, 0.34f) to r.wallpaper3.copy(alpha = 0.70f),
+            floatArrayOf(0.30f, 1.00f, 0.80f, 0.40f) to r.wallpaper1.copy(alpha = 0.60f),
+            floatArrayOf(1.00f, 0.92f, 0.50f, 0.30f) to r.wallpaper2.copy(alpha = 0.28f),
+        )
+        val haze = r.ground.copy(alpha = 0.62f)
+        onDrawBehind {
+            drawRect(base)
+            for ((g, c) in pools) {
+                val cx = g[0] * w; val cy = g[1] * h
+                val rx = (g[2] * w).coerceAtLeast(1f); val ry = (g[3] * h).coerceAtLeast(1f)
+                // An ellipse: a circle of radius rx, squashed vertically about its centre.
+                withTransform({ scale(1f, ry / rx, Offset(cx, cy)) }) {
+                    drawCircle(
+                        Brush.radialGradient(listOf(c, c.copy(alpha = c.alpha * 0.5f), Color.Transparent), center = Offset(cx, cy), radius = rx),
+                        radius = rx, center = Offset(cx, cy),
+                    )
+                }
+            }
+            drawRect(haze)
+        }
+    }
 }
 
 /**
@@ -425,9 +445,11 @@ fun LxChips(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 enum class ButtonKind { Quiet, Primary, Danger }
 
 /**
- * A button: quiet commands in the top band, the ONE primary and a danger in
- * the bottom band. A danger button ARMS on its first press (it fills the warn
- * colour) and fires on the second — pass an [LxArmState] for that.
+ * A button, as the desk draws it: a rounded box, 48 dp tall. Quiet = an ink
+ * tint; Primary = the confirming button, an accent TINT at rest and SOLID
+ * only while [live] (dictating, armed); Danger = an outline in the warn text
+ * at rest, solid confirm red once [armed] (or when it IS the red answer of an
+ * ask). Text is flat: no shadow, no glow.
  */
 @Composable
 fun LxButton(
@@ -437,54 +459,57 @@ fun LxButton(
     enabled: Boolean = true,
     pressed: Boolean = false,
     armed: Boolean = false,
+    live: Boolean = false,
     contentDescription: String? = label,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val lx = LxTheme.current
     val r = lx.roles
-    val tone = when (kind) { ButtonKind.Quiet -> r.ink; ButtonKind.Primary -> r.wallpaper1; ButtonKind.Danger -> r.warn }
+    val solid = (kind == ButtonKind.Primary && live) || (kind == ButtonKind.Danger && armed)
     val fill = when {
-        kind == ButtonKind.Danger && armed -> lx.warnFill
-        kind == ButtonKind.Primary -> tone
+        kind == ButtonKind.Danger && armed -> r.confirm
+        kind == ButtonKind.Primary && live -> r.accent
+        kind == ButtonKind.Primary -> r.accent.copy(alpha = 0.22f)
         pressed -> r.accent.copy(alpha = Alpha.chipHot)
         kind == ButtonKind.Danger -> Color.Transparent
-        else -> tone.copy(alpha = Alpha.keycapFill)
+        else -> r.ink.copy(alpha = 0.12f)
     }
     val fillA by animateColorAsState(fill, tween(lx.instant), label = "btnFill")
     val border = when {
-        kind == ButtonKind.Danger && armed -> lx.warnFill
-        kind == ButtonKind.Primary -> tone
+        kind == ButtonKind.Danger && armed -> r.confirm
+        kind == ButtonKind.Danger -> r.confirm.copy(alpha = 0.7f)
+        kind == ButtonKind.Primary && live -> r.accent
+        kind == ButtonKind.Primary -> r.accent.copy(alpha = 0.55f)
         pressed -> r.accent.copy(alpha = 0.8f)
-        else -> tone.copy(alpha = Alpha.keycapBorder)
+        else -> r.ink.copy(alpha = 0.24f)
     }
     val fg = when {
-        kind == ButtonKind.Danger && armed -> r.ink
-        kind == ButtonKind.Primary -> r.ground
+        kind == ButtonKind.Danger && armed -> Color.White
+        kind == ButtonKind.Primary && live -> r.onAccent
         kind == ButtonKind.Danger -> lx.warnText
         pressed -> r.accent
         else -> r.ink
     }
-    val h = lx.tap
+    val shape = RoundedCornerShape(lx.radiusButton)
     Row(
         modifier
-            .heightIn(min = h)
-            .then(if (label == null) Modifier.widthIn(min = h) else Modifier)
-            .clip(CircleShape)
+            .heightIn(min = lx.tap)
+            .then(if (label == null) Modifier.widthIn(min = lx.tap) else Modifier)
+            .clip(shape)
             .background(fillA)
-            .border(lx.hairline, border, CircleShape)
+            .border(lx.hairline, border, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .lxFocusRing(true)
             .semantics { if (contentDescription != null) this.contentDescription = contentDescription }
-            // Text buttons take half the desktop's side padding; the height is the touch size.
-            .padding(horizontal = if (label == null) lx.u(0.6f) else lx.u(0.7f)),
+            .padding(horizontal = if (label == null) lx.u(0.6f) else lx.u(1.1f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(lx.u(0.4f)),
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(lx.u(1.3f)), tint = fg.copy(alpha = if (enabled) 1f else Alpha.pending))
         if (label != null) LxText(
             label,
-            Type.label.copy(tracking = 1.sp, weight = if (kind == ButtonKind.Primary || armed) FontWeight.Medium else FontWeight.Normal),
+            Type.action.copy(weight = if (solid || kind == ButtonKind.Primary) FontWeight.Medium else FontWeight.Normal),
             fg.copy(alpha = if (enabled) 1f else Alpha.pending), maxLines = 1,
         )
     }

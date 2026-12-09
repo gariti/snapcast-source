@@ -2,6 +2,7 @@ package com.lattice.app
 
 import android.app.Notification
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -99,6 +100,7 @@ class MediaSessionBeaconService : LifecycleService() {
                 // The UI and the dictation / listen services talk to the
                 // desktop through this same client.
                 ControlChannelClient.publish(it)
+                com.lattice.app.lx.ThemeStore.init(this)
                 Link.attach(it, lifecycleScope)
                 // Desktop auth challenges ride the same link.
                 DesktopAuth.attach(this, it, lifecycleScope)
@@ -193,18 +195,21 @@ class MediaSessionBeaconService : LifecycleService() {
         return PairingCrypto.normalize(prefs.getString(PairingCrypto.PREFS_KEY_PSK, "") ?: "")
     }
 
-    /** The Link notification, from the real state: linked or not, and the window on the phone. */
+    /** The Link notification, from the real state: linked or not. */
     private fun linkNotification(): Notification {
         val linked = ControlChannelClient.current.value?.sessionReady == true
         val host = Prefs.of(this).getString(Prefs.KEY_HOST, "") ?: ""
-        val fps = Prefs.of(this).getInt(Prefs.KEY_MIRROR_FPS, Prefs.DEFAULT_MIRROR_FPS)
-        return Notifications.link(this, linked, host, Link.desk.value.focused?.let { Names.windowTitle(it) }, fps)
+        return Notifications.link(this, linked, host)
     }
 
-    /** Keep it honest: re-post when the link or the focused window changes. */
+    /** Keep it honest: re-post when the link comes or goes. */
     private fun watchLinkNotification() {
         lifecycleScope.launch {
-            kotlinx.coroutines.flow.combine(Link.desk, Link.client) { d, c -> (d.focused?.id to (c?.sessionReady == true)) }
+            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+            Link.client.flatMapLatest { c ->
+                if (c == null) kotlinx.coroutines.flow.flowOf(false)
+                else combine(c.state, c.bridgeUp) { _, _ -> c.sessionReady }
+            }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect {

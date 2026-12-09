@@ -1,7 +1,5 @@
 package com.lattice.app
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +18,9 @@ import org.json.JSONObject
 
 /**
  * The desktop as the app sees it — the proto-2 session channel decoded into
- * state the screens draw, plus the verbs they call.
+ * state the screens draw, plus the verbs they call. The screen mirror and
+ * window thumbnails are gone (2.0.0); the window list, keys, pointer,
+ * terminal, dictation, sessions and the live theme remain.
  *
  * Attached to the live [ControlChannelClient] by MediaSessionBeaconService;
  * everything here survives the client reconnecting (the desk snapshot is
@@ -65,32 +65,12 @@ object Link {
     private val _desk = MutableStateFlow(Desk())
     val desk: StateFlow<Desk> = _desk.asStateFlow()
 
-    /** One decoded mirror frame plus what it shows. */
-    class Frame(val bitmap: Bitmap, val output: String, val win: Long?, val rect: IntArray?)
-
-    /** Newest mirror frame, already decoded. */
-    private val _frame = MutableStateFlow<Frame?>(null)
-    val frame: StateFlow<Frame?> = _frame.asStateFlow()
-
-    /**
-     * Window thumbnails by id (or an error string when one could not be
-     * taken). Unused since the window grid was deleted in favour of the
-     * focused-window canvas — kept because it is protocol surface the bridge
-     * still answers, not dead code to delete on sight.
-     */
-    private val _thumbs = MutableStateFlow<Map<Long, Bitmap>>(emptyMap())
-    val thumbs: StateFlow<Map<Long, Bitmap>> = _thumbs.asStateFlow()
-
     private val _dict = MutableStateFlow<DictState>(DictState.Idle)
     val dict: StateFlow<DictState> = _dict.asStateFlow()
 
     private val _listening = MutableStateFlow(false)
     /** Desktop audio is being streamed to this phone. */
     val listening: StateFlow<Boolean> = _listening.asStateFlow()
-
-    /** The last mirror error the bridge reported (bad output, wf-recorder missing). */
-    private val _mirrorError = MutableStateFlow<String?>(null)
-    val mirrorError: StateFlow<String?> = _mirrorError.asStateFlow()
 
     /**
      * The agent terminal being read, parsed and ready to draw. Null whenever
@@ -118,18 +98,11 @@ object Link {
 
     private var collector: Job? = null
     private var sessJob: Job? = null
-    @Volatile private var mirrorOn = false
     @Volatile private var termSession: String? = null
     /** Wall-clock ms of the last screen; 0 when none since the open was asked for. */
     @Volatile var lastTermAt: Long = 0L
         private set
     @Volatile var termAskedAt: Long = 0L
-        private set
-    /** Wall-clock ms of the last decoded frame; 0 when none since the mirror was asked for. */
-    @Volatile var lastFrameAt: Long = 0L
-        private set
-    /** Wall-clock ms of the last mirror(on=true) request. */
-    @Volatile var mirrorAskedAt: Long = 0L
         private set
     private var actionSeq = 0L
 
@@ -186,7 +159,6 @@ object Link {
         _sessAvailable.value = false
         sessions.onDisconnected()
         _client.value = null
-        _frame.value = null
         _term.value = null
         termSession = null
         _listening.value = false
@@ -197,27 +169,8 @@ object Link {
         when (msg["t"]) {
             "sessr", "sesse" -> sessions.onFrame(msg)
             "desk" -> parseDesk(msg)?.let { _desk.value = it }
-            "frame" -> {
-                val out = msg["output"] as? String ?: return
-                val d = msg["d"] as? ByteArray ?: return
-                // A late frame from a stopped mirror must not resurrect a
-                // stale picture.
-                if (!mirrorOn) return
-                val bmp = BitmapFactory.decodeByteArray(d, 0, d.size) ?: return
-                lastFrameAt = System.currentTimeMillis()
-                @Suppress("UNCHECKED_CAST")
-                val rect = (msg["rect"] as? List<Any?>)?.map { (it as? Long)?.toInt() ?: 0 }?.takeIf { it.size == 4 }?.toIntArray()
-                _frame.value = Frame(bmp, out, msg["win"] as? Long, rect)
-            }
-            "thumbr" -> {
-                val id = msg["id"] as? Long ?: return
-                val d = msg["d"] as? ByteArray
-                if (d != null) {
-                    BitmapFactory.decodeByteArray(d, 0, d.size)?.let { _thumbs.value = _thumbs.value + (id to it) }
-                } else {
-                    Log.d(TAG, "thumb $id: ${msg["err"]}")
-                }
-            }
+            // The desk's live theme (THEME-PROTOCOL.md): colours, faces, the kit's ratios.
+            "theme" -> com.lattice.app.lx.ThemeStore.onFrame(msg)
             "actr" -> {
                 val n = msg["n"] as? Long ?: 0L
                 val ok = msg["ok"] as? Boolean ?: false
@@ -239,10 +192,6 @@ object Link {
             "listen" -> {
                 _listening.value = msg["on"] as? Boolean ?: false
                 (msg["err"] as? String)?.let { Log.w(TAG, "listen: $it") }
-            }
-            "mirror" -> {
-                _mirrorError.value = msg["err"] as? String
-                if (msg["on"] == false) mirrorOn = false
             }
             "termo" -> {
                 val session = msg["session"] as? String ?: return
@@ -324,35 +273,6 @@ object Link {
 
     fun requestDesk() { _client.value?.post(mapOf("t" to "desk")) }
 
-    fun requestThumb(id: Long, width: Int = 480) {
-        _client.value?.post(mapOf("t" to "thumb", "id" to id, "w" to width))
-    }
-
-    /**
-     * Start or stop the mirror. `focused` follows the focused window wherever
-     * it is (the bridge retargets on focus change); otherwise the named
-     * output is shown whole. `output` is the fallback while the focused
-     * window has no rect.
-     */
-    fun mirror(on: Boolean, focused: Boolean = true, output: String = "", fps: Int = 4, width: Int = 768) {
-        Log.i(TAG, "mirror(on=$on focused=$focused output=$output)")
-        mirrorOn = on
-        lastFrameAt = 0L
-        mirrorAskedAt = System.currentTimeMillis()
-        if (!on) {
-            _client.value?.post(mapOf("t" to "mirror", "on" to false))
-            _frame.value = null
-        } else {
-            _mirrorError.value = null
-            _client.value?.post(
-                mapOf(
-                    "t" to "mirror", "on" to true, "target" to (if (focused) "focused" else "output"),
-                    "output" to output, "fps" to fps, "width" to width,
-                )
-            )
-        }
-    }
-
     /**
      * Read a dispatched agent's tmux session. The phone finds the name in the
      * focused window's app-id (`tmux-attach-<session>`), but the bridge checks
@@ -399,14 +319,6 @@ object Link {
 
     fun termInput(text: String) = termInput(text.toByteArray())
 
-    /** (u, v) inside the mirrored picture → the pointer lands there. */
-    fun pointerIn(u: Float, v: Float) {
-        _client.value?.post(mapOf("t" to "ptr", "op" to "win", "u" to u.toDouble(), "v" to v.toDouble()))
-    }
-
-    fun pointerAbs(output: String, u: Float, v: Float) {
-        _client.value?.post(mapOf("t" to "ptr", "op" to "abs", "output" to output, "u" to u.toDouble(), "v" to v.toDouble()))
-    }
     fun pointerRel(dx: Float, dy: Float) {
         _client.value?.post(mapOf("t" to "ptr", "op" to "rel", "dx" to dx.toDouble(), "dy" to dy.toDouble()))
     }

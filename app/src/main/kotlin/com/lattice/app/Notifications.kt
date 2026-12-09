@@ -7,9 +7,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
-import com.lattice.app.lx.Roles
 
 /**
  * Notifications are split by job, each on its own channel so one can be
@@ -26,7 +24,7 @@ object Notifications {
     const val ID_SAY_RESULT = 46
 
     /** The design system's accent, for the notification tint. */
-    val accent: Int get() = Roles.lattice.accent.toArgb()
+    val accent: Int get() = com.lattice.app.lx.ThemeStore.spec.color("accent")
 
     fun ensureChannels(context: Context) {
         val mgr = context.getSystemService(NotificationManager::class.java)
@@ -52,10 +50,10 @@ object Notifications {
 
     /**
      * The Link notification: the app's front door, and it reports the REAL
-     * state — "Linked to nixos-1 · Commander is on the phone · 2 fps", or
-     * "nixos-1 is not answering". One action: say.
+     * state — "Linked to nixos-1", or "nixos-1 is not answering". One action:
+     * send text to the desk by voice.
      */
-    fun link(context: Context, linked: Boolean, host: String, windowTitle: String?, fps: Int): Notification {
+    fun link(context: Context, linked: Boolean, host: String): Notification {
         ensureChannels(context)
         val h = Names.host(host)
         val sayPi = PendingIntent.getForegroundService(
@@ -72,8 +70,7 @@ object Notifications {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
         if (linked) {
             b.setContentTitle(context.getString(R.string.notif_linked_to, h))
-            if (windowTitle != null) b.setContentText(context.getString(R.string.notif_window_on_phone, windowTitle, fps))
-            b.addAction(R.drawable.ic_stat_mic, context.getString(R.string.say), sayPi)
+            b.addAction(R.drawable.ic_stat_mic, context.getString(R.string.notif_dictate_action), sayPi)
         } else {
             b.setContentTitle(context.getString(R.string.notif_not_answering, h))
         }

@@ -58,7 +58,7 @@
     <string name="web_page">web page</string>
     <string name="hidden">hidden</string>
     <string name="terminal">terminal</string>
-    <string name="close">close</string>
+    <string name="close">Close</string>
     <string name="close_x">Close %1$s</string>
     <string name="tap_again_to_close">tap again to close</string>
     <string name="hint_tap">tap</string>
@@ -156,7 +156,8 @@
     <string name="resume">resume</string>
 
     <!-- the keys card -->
-    <string name="keys_title">Keys</string>
+    <string name="keys_title">Keyboard and trackpad</string>
+    <string name="keys_section">Keys</string>
     <string name="to_window">to %1$s</string>
     <string name="to_terminal">to the agent\'s terminal</string>
     <string name="trackpad">Trackpad</string>
@@ -194,7 +195,7 @@
     <string name="k_interrupt">Control C, interrupt</string>
 
     <!-- the ears card -->
-    <string name="ears_title">Ears</string>
+    <string name="ears_title">Sound</string>
     <string name="hear">Hear</string>
     <string name="phone_speaker">Phone speaker</string>
     <string name="battery_pct">battery %1$d %%</string>
@@ -221,7 +222,7 @@
     <string name="record_screen_note">Android calls this recording the screen. Only the sound is sent.</string>
 
     <!-- the more card -->
-    <string name="more_title">More</string>
+    <string name="more_title">Settings</string>
     <string name="more_desktop">More › Desktop</string>
     <string name="paired_with">paired with %1$s</string>
     <string name="desktop">Desktop</string>
@@ -293,7 +294,8 @@
     <string name="down">down</string>
 
     <!-- say -->
-    <string name="say_title">Say</string>
+    <string name="say_title">Send text to the desk</string>
+    <string name="dictate_tile">Dictate</string>
     <string name="into_x">into %1$s</string>
     <string name="into_the_desktop">into the desktop</string>
     <string name="listening">Listening</string>
@@ -373,4 +375,103 @@
     <string name="notif_conv_hf_title">Hands-free is listening</string>
     <string name="notif_say_listening">Say · listening</string>
     <string name="notif_say_body">Tap “type it” when you are done.</string>
+    <!-- 2.0: the stage of pages, the dial, sessions -->
+    <string name="act_next_session">Next session</string>
+    <string name="act_prev_session">Previous session</string>
+    <string name="allow_once">Allow once</string>
+    <string name="all_sessions">sessions</string>
+    <string name="always">Always</string>
+    <string name="app_name_lower">lattice</string>
+    <string name="auth_not_given">The fingerprint was not given.</string>
+    <string name="bring_to_front">Bring to the front</string>
+    <string name="broker_down">%1$s · not answering</string>
+    <string name="close_ask">Close “%1$s”?</string>
+    <string name="close_ask_body">The window closes on the desk. Anything unsaved in it may be lost.</string>
+    <string name="connecting_host">linking · %1$s</string>
+    <string name="conversation">conversation</string>
+    <string name="conv_hold">Hold the mic to talk</string>
+    <string name="conv_unavailable">Conversation is not available on this link.</string>
+    <string name="desk_title">desk</string>
+    <string name="detached">The desk let go of this session: %1$s</string>
+    <string name="dial_band">Dial height</string>
+    <string name="dial_band_meta">How tall the strip on either edge is where a thumb opens the dial</string>
+    <string name="dial_name">Session dial</string>
+    <string name="dial_n_of">%1$d of %2$d</string>
+    <string name="dial_position">Dial position</string>
+    <string name="dial_position_meta">Where that strip sits, from the top of the screen</string>
+    <string name="dial_section">the dial</string>
+    <string name="dial_state">page %1$d of %2$d, %3$s, %4$s</string>
+    <string name="ears_caption">Hear the desk on this phone, or play this phone on the desk</string>
+    <string name="end">End</string>
+    <string name="end_ask">End “%1$s”?</string>
+    <string name="end_ask_body">The agent stops and the session closes on the desk. Its transcript stays.</string>
+    <string name="end_caption">Close the session on the desk</string>
+    <string name="end_session">End the session</string>
+    <string name="forget_ask">Forget “%1$s”?</string>
+    <string name="forget_ask_body">The session and its transcript are removed from the desk. This cannot be undone.</string>
+    <string name="forget_caption">Remove it and its transcript from the desk</string>
+    <string name="forget_session">Forget</string>
+    <string name="form_step">%1$d of %2$d</string>
+    <string name="generic_q">%1$s asks for your fingerprint</string>
+    <string name="hearing_you">hearing you</string>
+    <string name="hold_to_talk">Hold to talk</string>
+    <string name="in_front">in front</string>
+    <string name="in_use">in use</string>
+    <string name="keep">Keep</string>
+    <string name="keys_caption">Type and move the pointer on the desk from here</string>
+    <string name="linked_host">linked · %1$s</string>
+    <string name="linked_to">Linked to %1$s</string>
+    <string name="loading">loading…</string>
+    <string name="menu_mode">Mode</string>
+    <string name="menu_model">Model</string>
+    <string name="more_asleep">%1$d more asleep</string>
+    <string name="more_windows">%1$d more windows</string>
+    <string name="new_session">New session</string>
+    <string name="next">Next</string>
+    <string name="no_sessions">No sessions on the desk yet. Start one below.</string>
+    <string name="notif_dictate_action">Dictate</string>
+    <string name="notifications">notifications</string>
+    <string name="notifications_on">Notifications are on</string>
+    <string name="notifications_on_meta">Agents that need you, and fingerprint asks, reach this phone</string>
+    <string name="not_linked_host">not linked · %1$s</string>
+    <string name="no_windows">No windows on the desk</string>
+    <string name="open_here">open here</string>
+    <string name="other">Other</string>
+    <string name="pairing_title">Link and pairing</string>
+    <string name="picture_failed">That picture could not be read.</string>
+    <string name="picture_n">picture %1$d</string>
+    <string name="pill_in">in %1$s</string>
+    <string name="pill_on">on %1$s</string>
+    <string name="pill_with">with %1$s</string>
+    <string name="prompt_hint">Tell %1$s…</string>
+    <string name="reject">Reject</string>
+    <string name="reject_always">Never</string>
+    <string name="row_answered">answered · %1$s</string>
+    <string name="row_asks">asks · %1$s</string>
+    <string name="row_thought">thinking · %1$s</string>
+    <string name="say_caption">Type or speak; it lands in “%1$s”</string>
+    <string name="say_caption_front">Type or speak; it lands in the window in front</string>
+    <string name="sect_control">control the desk</string>
+    <string name="sect_phone">this phone</string>
+    <string name="sect_windows">windows on the desk · %1$d</string>
+    <string name="send">Send</string>
+    <string name="sending_picture">sending the picture</string>
+    <string name="sess_failed">The desk did not do that.</string>
+    <string name="session_verbs">Session actions</string>
+    <string name="sess_need_tailnet">Sessions need the tailnet</string>
+    <string name="sess_need_tailnet_body">This link does not carry Agent Sessions. Link over the tailnet (or update the desk) to see them here. The Desk page still works.</string>
+    <string name="sess_q">Let this phone start or end an agent session on %1$s?</string>
+    <string name="sess_q_msg">%1$s: %2$s</string>
+    <string name="settings_caption">Fingerprint approvals, notifications, the dial</string>
+    <string name="settings_title">Settings</string>
+    <string name="skip">Skip</string>
+    <string name="sound_both">Hearing the desk here, and playing this phone on the desk</string>
+    <string name="sound_listening">Playing the desk on this phone</string>
+    <string name="sound_sending">Playing this phone on the desk</string>
+    <string name="stop_agent">Stop the agent</string>
+    <string name="stop_agent_caption">Interrupt what it is writing now</string>
+    <string name="stop_caption">Put it to sleep; it wakes when you open it</string>
+    <string name="stop_session">Stop</string>
+    <string name="tool_calls">%1$d tool calls</string>
+    <string name="window_verbs">Window actions</string>
 </resources>

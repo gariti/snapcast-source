@@ -76,6 +76,14 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:theme="@style/Theme.Lattice" />
+        <!-- The trusted door into a session page (agent notification, Converse tile).
+             Not exported: MainActivity is, so its own extras may only navigate. -->
+        <activity
+            android:name=".OpenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver
             android:name=".AuthActionReceiver"
             android:exported="false" />

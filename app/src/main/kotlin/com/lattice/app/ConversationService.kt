@@ -137,6 +137,7 @@ class ConversationService : LifecycleService() {
                     got += n
                 }
                 if (job?.isActive != true) return
+                levelFlow.value = DictationService.rms(buf)
                 Conversation.takeAudio(buf.copyOf())
                 if (!handsFree && System.currentTimeMillis() - started > MAX_MS) {
                     Log.i(TAG, "take hit the length cap")
@@ -145,6 +146,7 @@ class ConversationService : LifecycleService() {
                 }
             }
         } finally {
+            levelFlow.value = 0f
             runCatching { rec.stop() }
             effects.forEach { runCatching { it.release() } }
             rec.release()
@@ -264,6 +266,10 @@ class ConversationService : LifecycleService() {
         private val _active = MutableStateFlow(false)
         /** True while the microphone is open for a conversation take. */
         val active: StateFlow<Boolean> = _active.asStateFlow()
+
+        private val levelFlow = MutableStateFlow(0f)
+        /** RMS of the last 100 ms of the take, 0..1 (the strip's meter); 0 when the mic is closed. */
+        val level: StateFlow<Float> = levelFlow.asStateFlow()
 
         private val _handsFree = MutableStateFlow(false)
         /** True while the open take is a hands-free conversation. */

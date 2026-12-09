@@ -57,7 +57,7 @@ class DictationTile : TileService() {
 
     private fun render(active: Boolean, ready: Boolean) {
         val tile = qsTile ?: return
-        tile.label = getString(R.string.say_title)
+        tile.label = getString(R.string.dictate_tile)
         tile.state = when {
             !ready -> Tile.STATE_UNAVAILABLE
             active -> Tile.STATE_ACTIVE

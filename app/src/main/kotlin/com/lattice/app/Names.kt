@@ -28,8 +28,9 @@ object Names {
 
     /** What a window is, for a row's meta: its app, or what kind of thing it is. */
     fun windowKind(w: Link.Win): String = when {
-        w.app.startsWith(AGENT_APP_PREFIX) -> "agent session"
-        webPageFor(w) != null -> "web page"
+        w.app.startsWith(AGENT_APP_PREFIX) -> "Terminal agent"
+        w.app.startsWith("lattice-agent-session") || w.app == "agent-session" -> "Agent Session"
+        webPageFor(w) != null || isTabbedBrowser(w) -> "Browser"
         else -> w.app.ifBlank { "window" }
     }
 
