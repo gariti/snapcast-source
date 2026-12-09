@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,6 +68,7 @@ import com.lattice.app.lx.LxButton
 import com.lattice.app.lx.LxCaption
 import com.lattice.app.lx.LxCard
 import com.lattice.app.lx.LxEmptyState
+import com.lattice.app.lx.LxOverlays
 import com.lattice.app.lx.LxHints
 import com.lattice.app.lx.LxStage
 import com.lattice.app.lx.LxAsk
@@ -104,9 +107,8 @@ fun LatticeApp(app: AppState) {
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     var morePage by rememberSaveable { mutableStateOf<MorePage?>(null) }
     var windowId by rememberSaveable { mutableStateOf<Long?>(null) }
-    BackHandler(enabled = sheet != null) {
-        if (sheet == Sheet.Settings && morePage != null) morePage = null else sheet = null
-    }
+    // Back over a sheet is the first link of the stage's one chain ([BackNav]).
+    val closeSheet = { if (sheet == Sheet.Settings && morePage != null) morePage = null else sheet = null }
 
     // ONE meaning of "linked": every surface gates on this.
     val ready = bridgeUp && (linkState as? ControlChannelClient.LinkState.Connected)?.proto?.let { it >= 2 } == true
@@ -132,6 +134,7 @@ fun LatticeApp(app: AppState) {
             }
             else -> Stage(
                 app = app, ready = ready,
+                sheetOpen = sheet != null, onCloseSheet = closeSheet,
                 onSheet = { s, w -> sheet = s; windowId = w; if (s != Sheet.Settings) morePage = null },
             )
         }
@@ -187,7 +190,13 @@ object DeskState {
  * most); the page on screen is remembered across launches.
  */
 @Composable
-private fun Stage(app: AppState, ready: Boolean, onSheet: (Sheet, Long?) -> Unit) {
+private fun Stage(
+    app: AppState,
+    ready: Boolean,
+    sheetOpen: Boolean,
+    onCloseSheet: () -> Unit,
+    onSheet: (Sheet, Long?) -> Unit,
+) {
     val ctx = LocalContext.current
     val lx = LxTheme.current
     val sessOk by Link.sessAvailable.collectAsState()
@@ -251,6 +260,33 @@ private fun Stage(app: AppState, ready: Boolean, onSheet: (Sheet, Long?) -> Unit
     )
     val turn: (Int) -> Unit = { dir -> go(index + dir) }
 
+    // ── Back: ONE ordered chain (BackNav), registered before the pages so a
+    // menu or ask they raise (its own handler) sits above it. Turning to the
+    // list is go(), so it animates like any page turn (a fade under reduce-motion).
+    val slots = remember { BackSlots() }
+    var dialCancel by remember { mutableIntStateOf(0) }
+    val back = BackNav.decide(
+        BackNav.State(
+            page = BackNav.page(index),
+            dialog = LxOverlays.open > 0,
+            sheet = sheetOpen,
+            dialOut = dialOut,
+            conversing = slots.conversation != null,
+            deskView = slots.deskView != null,
+        )
+    )
+    BackHandler(enabled = BackNav.handled(back)) {
+        when (back) {
+            BackNav.Action.CloseSheet -> onCloseSheet()
+            BackNav.Action.CloseDial -> dialCancel++
+            BackNav.Action.LeaveConversation -> slots.conversation?.invoke()
+            BackNav.Action.LeaveDeskView -> slots.deskView?.invoke()
+            BackNav.Action.ToList -> go(SessionLogic.LIST)
+            BackNav.Action.Dialog, BackNav.Action.Exit -> {}
+        }
+    }
+
+    CompositionLocalProvider(LocalBackSlots provides slots) {
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = shown,
@@ -286,7 +322,9 @@ private fun Stage(app: AppState, ready: Boolean, onSheet: (Sheet, Long?) -> Unit
             onOut = { dialOut = it; if (!it) preview = null },
             onPreview = { preview = it },
             onGo = { go(it) },
+            cancel = dialCancel,
         )
+    }
     }
 }
 

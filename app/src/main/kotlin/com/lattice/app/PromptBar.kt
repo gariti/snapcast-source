@@ -33,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
@@ -119,6 +121,7 @@ fun PromptField(
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
+    focus: FocusRequester? = null,
 ) {
     val lx = LxTheme.current
     val r = lx.roles
@@ -141,7 +144,9 @@ fun PromptField(
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             textStyle = TextStyle(color = r.ink, fontFamily = lx.face, fontSize = lx.sp(Type.body), lineHeight = lx.sp(Type.body) * 1.35f),
             cursorBrush = SolidColor(r.accent),
-            modifier = Modifier.weight(1f).padding(vertical = lx.u(0.6f)).onFocusChanged { focused = it.isFocused }
+            modifier = Modifier.weight(1f).padding(vertical = lx.u(0.6f))
+                .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                .onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = placeholder },
             decorationBox = { inner ->
                 Box {

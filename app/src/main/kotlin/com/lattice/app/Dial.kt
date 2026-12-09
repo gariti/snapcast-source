@@ -1,7 +1,6 @@
 package com.lattice.app
 
 import android.view.HapticFeedbackConstants
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -24,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -40,18 +40,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.lattice.app.lx.Lx
@@ -90,6 +94,7 @@ fun SessionDial(
     onOut: (Boolean) -> Unit,
     onPreview: (Int?) -> Unit,
     onGo: (Int) -> Unit,
+    cancel: Int = 0,
 ) {
     val lx = LxTheme.current
     val ctx = LocalContext.current
@@ -111,7 +116,8 @@ fun SessionDial(
         onPreview(null)
         if (goTo != null && goTo != curIndex) onGo(goTo)
     }
-    BackHandler(enabled = out) { close(null) }
+    // Back closes the dial through the stage's one Back chain ([BackNav]): it bumps [cancel].
+    LaunchedEffect(cancel) { if (cancel > 0 && out) close(null) }
 
     fun word(i: Int): String {
         val st = states.getOrNull(i).orEmpty()
@@ -224,14 +230,22 @@ fun SessionDial(
         }
 
         // ── the dial, rolled out ──────────────────────────────────────────
+        // A scrim over the page, a solid backing over the disc and the label
+        // area inside it, and every detent within ±3 of the pointer named
+        // beside its dot (frame B2). Labels stay 16 dp inside the screen.
         AnimatedVisibility(out, enter = fadeIn(tween(lx.fast)), exit = fadeOut(tween(lx.fast))) {
             val roll by animateFloatAsState(if (out && !lx.reduceMotion) 1f else if (lx.reduceMotion) 1f else 0f, tween(lx.fast), label = "roll")
-            Box(Modifier.fillMaxSize()) {
+            val rr = radius * (0.6f + 0.4f * roll)
+            val hx = if (rightEdge) wPx + hubOut else -hubOut
+            // Drawn for the eye; TalkBack reads the rim's slider.
+            Box(Modifier.fillMaxSize().clearAndSetSemantics { }) {
                 Canvas(Modifier.fillMaxSize()) {
-                    val hx = if (rightEdge) wPx + hubOut else -hubOut
                     val hub = Offset(hx, hubY)
-                    val rr = radius * (0.6f + 0.4f * roll)
-                    drawCircle(lx.roles.ground.copy(alpha = 0.72f), rr + 34f * dp, hub)
+                    drawRect(lx.roles.ground.copy(alpha = DialLook.SCRIM_ALPHA))
+                    // Far enough to hold every label (±3 detents run the width of the screen).
+                    val labelsY = rr * kotlin.math.sin(DialLook.LABEL_SPAN * DialMath.STEP_RAD).toFloat() + 40f * dp
+                    val reach = maxOf(rr + DialLook.BACKING_REACH_DP * dp, hypot((wPx + hubOut).toDouble(), labelsY.toDouble()).toFloat())
+                    drawCircle(lx.roles.ground.copy(alpha = DialLook.BACKING_ALPHA), reach, hub)
                     drawCircle(lx.ink(0.22f), rr, hub, style = Stroke(1f * dp))
                     // The pointer line.
                     val ex = if (rightEdge) wPx - (rr - hubOut) else rr - hubOut
@@ -245,24 +259,72 @@ fun SessionDial(
                         if (i == index && !here) drawCircle(lx.ink(0.6f), 8f * dp, c, style = Stroke(1f * dp))
                     }
                 }
-                // The page under the pointer, named beside it: title, then "state · 3 of 5".
-                val labelW = with(density) { (wPx - radius - 40f * dp).coerceAtLeast(120f * dp).toDp() }
-                Column(
-                    Modifier
-                        .align(if (rightEdge) Alignment.TopStart else Alignment.TopEnd)
-                        .offset { IntOffset(0, (hubY - 30f * dp).roundToInt()) }
-                        .padding(horizontal = 18.dp)
-                        .width(labelW)
-                        .semantics { contentDescription = "" },
-                    horizontalAlignment = if (rightEdge) Alignment.End else Alignment.Start,
-                ) {
-                    val align = if (rightEdge) TextAlign.End else TextAlign.Start
-                    LxText(titles.getOrElse(cur) { "" }, Type.heading, maxLines = 2, align = align)
-                    val w = word(cur)
-                    val where = ctx.getString(R.string.dial_n_of, cur + 1, n)
-                    LxText(if (w.isEmpty()) where else "$w · $where", Type.caption, dialColor(lx, states.getOrElse(cur) { "" }), maxLines = 1, align = align)
+                val margin = DialLook.MARGIN_DP * dp
+                val gap = DialLook.GAP_DP * dp
+                val align = if (rightEdge) TextAlign.End else TextAlign.Start
+                for (i in DialLook.labelled(cur, n)) {
+                    if (!DialMath.visible(i, turn)) continue
+                    val (ox, oy) = DialMath.position(i, turn, rr.toDouble())
+                    // The dot's distance from its edge, and the label's near end beyond it.
+                    val near = (ox.toFloat() - hubOut) + gap
+                    val cy = hubY + oy.toFloat()
+                    val st = states.getOrElse(i) { "" }
+                    DialLabel(rightEdge, near, cy, wPx, hPx, margin) {
+                        if (i == cur) {
+                            Column(horizontalAlignment = if (rightEdge) Alignment.End else Alignment.Start) {
+                                LxText(titles.getOrElse(i) { "" }, Type.heading, lx.roles.ink, maxLines = 1, align = align)
+                                val w = word(i)
+                                val where = ctx.getString(R.string.dial_n_of, i + 1, n)
+                                LxText(if (w.isEmpty()) where else "$w · $where", Type.caption, dialLabelColor(lx, st, null), maxLines = 1, align = align)
+                            }
+                        } else {
+                            LxText(
+                                titles.getOrElse(i) { "" }, Type.caption.copy(weight = FontWeight.Medium),
+                                dialLabelColor(lx, st, i - cur), maxLines = 1, align = align,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * The colour of a dial label: a neighbour [d] detents off is its state's
+ * role (else the full ink) at the falloff; the current one's caption
+ * ([d] = null) is its state's role, else the ink at the secondary level.
+ * The same choices as [DialLook], which the contrast test checks.
+ */
+private fun dialLabelColor(lx: Lx, state: String, d: Int?): Color {
+    val role = when (DialLook.stateRole(state)) {
+        "caution" -> lx.roles.caution
+        "accent" -> lx.roles.accent
+        "ok" -> lx.roles.ok
+        else -> null
+    }
+    return when {
+        d != null -> (role ?: lx.roles.ink).copy(alpha = DialLook.labelAlpha(d))
+        else -> role ?: lx.ink2
+    }
+}
+
+/**
+ * One label beside a dot: its near end [near] px in from the dial's edge,
+ * centred on [cy]; it may run at most to the far side's [margin] and is
+ * kept [margin] inside the top and bottom too.
+ */
+@Composable
+private fun DialLabel(rightEdge: Boolean, near: Float, cy: Float, wPx: Float, hPx: Float, margin: Float, content: @Composable () -> Unit) {
+    val maxW = (wPx - margin - near).roundToInt().coerceAtLeast(0)
+    Box(
+        Modifier.fillMaxSize().layout { m, c ->
+            val p = m.measure(Constraints(0, maxW, 0, c.maxHeight))
+            layout(c.maxWidth, c.maxHeight) {
+                val x = if (rightEdge) (wPx - near - p.width).roundToInt() else near.roundToInt()
+                val y = (cy - p.height / 2f).coerceIn(margin, (hPx - margin - p.height).coerceAtLeast(margin)).roundToInt()
+                p.place(x, y)
+            }
+        },
+    ) { content() }
 }

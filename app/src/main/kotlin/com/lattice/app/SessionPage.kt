@@ -131,6 +131,13 @@ fun SessionPage(
     LaunchedEffect(converse) { if (converse) { onConverseTaken(); startConv() } }
     // Turning the page ends it.
     DisposableEffect(key) { onDispose { endConv() } }
+    // Back leaves it (the stage's chain, BackNav).
+    val slots = LocalBackSlots.current
+    DisposableEffect(conversing, slots) {
+        val leave: () -> Unit = { endConv() }
+        if (conversing) slots.conversation = leave
+        onDispose { if (slots.conversation === leave) slots.conversation = null }
+    }
     LaunchedEffect(convState) {
         (convState as? ConvProtocol.State.Error)?.let { status = it.text.ifBlank { ctx.getString(R.string.conv_state_error) } to StatusTone.Error }
     }

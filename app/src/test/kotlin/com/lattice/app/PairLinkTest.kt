@@ -95,6 +95,48 @@ class PairLinkTest {
             assertFalse(a, PairLinks.privateAddress(a))
     }
 
+    @Test fun nonCanonicalIpv4SpellingsAreNeverDialled() {
+        // inet_aton reads 010 as octal 8, 0x0a as hex, 10.1 and 167772161 as
+        // other addresses: each would dial something public.
+        val d = PairLinks.decide(
+            link("code=$code&host=desk.tail.ts.net&lan=010.0.0.1,10.00.0.1,0x0a.0.0.1,10.1,167772161,1.2.3.4.5"),
+            none,
+        ) as Decision.ConfirmFirst
+        assertEquals(emptyList<String>(), d.link.lan)
+        assertEquals(listOf("010.0.0.1", "10.00.0.1", "0x0a.0.0.1", "10.1", "167772161", "1.2.3.4.5"), d.link.ignored)
+        assertEquals(listOf("desk.tail.ts.net"), d.link.candidates)
+        // A trailing space refuses the whole link.
+        assertEquals(Reason.BadHost, refuse(link("code=$code&host=desk&lan=10.0.0.1%20")))
+        for (a in listOf("010.0.0.1", "10.00.0.1", "0x0a.0.0.1", "10.1", "167772161", "1.2.3.4.5", "10.0.0.1 ", "fe80::1%wlan0"))
+            assertFalse(a, PairLinks.privateAddress(a))
+    }
+
+    @Test fun privateAddressesAreStoredCanonically() {
+        val d = PairLinks.decide(
+            link("code=$code&lan=10.0.0.1,192.168.1.20,100.98.212.49,fe80%3A%3A1,fd7a%3A115c%3Aa1e0%3A%3A1," +
+                "FD7A%3A115C%3A00A1%3A0%3A0%3A0%3A0%3A0001,fe80%3A0%3A0%3A0%3A0%3A0%3A0%3A1"),
+            none,
+        ) as Decision.ConfirmFirst
+        assertEquals(listOf("10.0.0.1", "192.168.1.20", "100.98.212.49", "fe80::1", "fd7a:115c:a1e0::1", "fd7a:115c:a1::1"), d.link.lan)
+        assertEquals(emptyList<String>(), d.link.ignored)
+        assertEquals("10.0.0.1", d.link.host)
+        assertEquals("1:0:2::", PairLinks.canonicalAddress("1:0:2:0:0:0:0:0")!!.first)
+        assertEquals("::", PairLinks.canonicalAddress("::")!!.first)
+    }
+
+    @Test fun theDiallersOwnReadingMustAgree() {
+        // A dialler that reads the literal to other bytes drops it to ignored.
+        val disagrees = PairLinks.Dialler { _, _ -> false }
+        val d = PairLinks.decide(link("code=$code&host=desk.tail.ts.net&lan=10.0.0.1"), none, disagrees) as Decision.ConfirmFirst
+        assertEquals(emptyList<String>(), d.link.lan)
+        assertEquals(listOf("10.0.0.1"), d.link.ignored)
+        // The dialler is asked about the canonical spelling and the range-checked bytes.
+        var seen: Pair<String, List<Byte>>? = null
+        PairLinks.decide(link("code=$code&lan=FE80%3A%3A0001"), none, PairLinks.Dialler { c, b -> seen = c to b.toList(); true })
+        assertEquals("fe80::1", seen!!.first)
+        assertEquals(16, seen!!.second.size)
+    }
+
     @Test fun aSecondLinkWhileOneIsStagedLeavesTheFirstStagedAndUnchanged() {
         PairGate.clear()
         val first = PairLinks.decide(link("code=$code&host=desk.tail.ts.net"), none)

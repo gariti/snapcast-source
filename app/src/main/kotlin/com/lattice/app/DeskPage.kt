@@ -1,6 +1,5 @@
 package com.lattice.app
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -75,7 +74,14 @@ fun DeskPage(
     var allWindows by rememberSaveable { mutableStateOf(false) }
     val here = desk.windows.firstOrNull { it.id == hereId }
     LaunchedEffect(hereId, here) { if (hereId != null && here == null && desk.windows.isNotEmpty()) hereId = null }
-    BackHandler(enabled = here != null) { hereId = null }
+    // Back leaves the view (the stage's chain, BackNav); a web page with history goes back a page first.
+    val webBack = remember { mutableStateOf<(() -> Boolean)?>(null) }
+    val slots = LocalBackSlots.current
+    DisposableEffect(here != null, slots) {
+        val leave: () -> Unit = { if (webBack.value?.invoke() != true) hereId = null }
+        if (here != null) slots.deskView = leave
+        onDispose { if (slots.deskView === leave) slots.deskView = null }
+    }
 
     val term = here?.takeIf { it.app.startsWith(AGENT_APP_PREFIX) }
     val web = if (term == null) webPageFor(here) else null
@@ -87,7 +93,7 @@ fun DeskPage(
     val host = Names.host(app.host)
     val caption = linkCaption(app)
     if (here != null && (term != null || web != null)) {
-        HereView(app, ready, here, term != null, web, actions, onTurn)
+        HereView(app, ready, here, term != null, web, actions, onTurn, webBack)
         return
     }
 
@@ -175,9 +181,14 @@ private fun HereView(
     webPage: WebPage?,
     actions: List<CustomAccessibilityAction>,
     onTurn: (Int) -> Unit,
+    webBack: androidx.compose.runtime.MutableState<(() -> Boolean)?>,
 ) {
     val lx = LxTheme.current
     val web = rememberWebController()
+    DisposableEffect(web) {
+        webBack.value = { web.goBack() }
+        onDispose { webBack.value = null }
+    }
     var webTitle by remember { mutableStateOf<String?>(null) }
     val termScreen by Link.term.collectAsState()
     val termError by Link.termError.collectAsState()

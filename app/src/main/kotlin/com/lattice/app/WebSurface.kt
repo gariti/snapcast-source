@@ -6,7 +6,6 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -37,6 +36,8 @@ class WebController {
     internal var view: WebView? = null
     fun reload() { view?.reload() }
     fun load(url: String) { val u = normalize(url) ?: return; view?.loadUrl(u) }
+    /** One page back in the view's history; false when there is none (Back then leaves the view). */
+    fun goBack(): Boolean { val v = view ?: return false; if (!v.canGoBack()) return false; v.goBack(); return true }
 }
 
 @Composable
@@ -117,7 +118,7 @@ fun WebSurface(
     // the mirror stops wf-recorder.
     LaunchedEffect(enabled) { if (enabled) web.onResume() else web.onPause() }
 
-    BackHandler(enabled = controller.canBack) { web.goBack() }
+    // Back is the stage's chain ([BackNav]): the Desk page's view asks [WebController.goBack] first.
 
     Box(modifier) {
         AndroidView(

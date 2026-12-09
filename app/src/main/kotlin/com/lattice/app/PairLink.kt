@@ -65,8 +65,16 @@ object PairLinks {
         data class Bad(val reason: Reason, val detail: String = "") : Parsed
     }
 
+    /**
+     * The dialler's own reading of a canonical address literal: true when it
+     * parses [canonical] to exactly [bytes]. The Android call site passes
+     * `InetAddresses.parseNumericAddress`; the JVM tests use the default.
+     */
+    fun interface Dialler { fun agrees(canonical: String, bytes: ByteArray): Boolean }
+    val ANY_DIALLER = Dialler { _, _ -> true }
+
     /** Parse the raw link string (the intent's `dataString`). */
-    fun parse(raw: String?): Parsed {
+    fun parse(raw: String?, dialler: Dialler = ANY_DIALLER): Parsed {
         if (raw == null) return Parsed.Bad(Reason.NotPairLink)
         val schemeEnd = raw.indexOf("://")
         if (schemeEnd < 0) return Parsed.Bad(Reason.NotPairLink)
@@ -94,7 +102,16 @@ object PairLinks {
         for (l in lanAll) if (!validHost(l)) return Parsed.Bad(Reason.BadHost, l)
         // A LAN fallback is dialled without a question of its own, so only
         // addresses that cannot be somebody else's server on the internet count.
-        val (lan, ignored) = lanAll.distinct().partition { privateAddress(it) }
+        // Each entry is read as a canonical literal (no leading zeros, no octal or
+        // hex or integer IPv4 forms, no IPv6 zone), range-checked on the parsed
+        // bytes, cross-checked with the dialler's own parser, and stored and
+        // dialled in its canonical spelling, never as written.
+        val lan = mutableListOf<String>()
+        val ignored = mutableListOf<String>()
+        for (l in lanAll.distinct()) {
+            val c = canonicalPrivate(l, dialler)
+            if (c != null) { if (c !in lan) lan += c } else ignored += l
+        }
         val primary = ts.ifEmpty { lan.firstOrNull() ?: "" }
         if (primary.isEmpty()) return Parsed.Bad(Reason.NoHost)
 
@@ -106,7 +123,7 @@ object PairLinks {
     }
 
     /** The whole judgement: the link against what is stored. */
-    fun decide(raw: String?, stored: Stored): Decision = when (val p = parse(raw)) {
+    fun decide(raw: String?, stored: Stored, dialler: Dialler = ANY_DIALLER): Decision = when (val p = parse(raw, dialler)) {
         is Parsed.Bad -> Decision.Refuse(p.reason, p.detail)
         is Parsed.Ok -> decide(p.link, stored)
     }
@@ -136,31 +153,53 @@ object PairLinks {
     /**
      * A LAN fallback the phone may dial unasked: an IP literal in a private
      * (10/8, 172.16/12, 192.168/16), link-local (169.254/16, fe80::/10),
-     * CGNAT / tailnet (100.64/10) or ULA (fc00::/7) range. Names never count.
+     * CGNAT / tailnet (100.64/10) or ULA (fc00::/7) range. Names never count,
+     * and neither does any non-canonical spelling (see [canonicalAddress]).
      */
-    fun privateAddress(a: String): Boolean {
-        ipv4(a)?.let { (o0, o1) ->
-            return o0 == 10 || (o0 == 172 && o1 in 16..31) || (o0 == 192 && o1 == 168) ||
-                (o0 == 169 && o1 == 254) || (o0 == 100 && o1 in 64..127)
-        }
-        val first = ipv6FirstHextet(a) ?: return false
-        return (first and 0xFE00) == 0xFC00 || (first and 0xFFC0) == 0xFE80
+    fun privateAddress(a: String): Boolean = canonicalPrivate(a, ANY_DIALLER) != null
+
+    /** [a]'s canonical spelling when it is a private literal the dialler reads the same way; else null. */
+    fun canonicalPrivate(a: String, dialler: Dialler): String? {
+        val (canon, b) = canonicalAddress(a) ?: return null
+        if (!privateBytes(b)) return null
+        if (!dialler.agrees(canon, b)) return null
+        return canon
     }
 
-    /** The first two octets of a dotted-quad IPv4 literal, or null. */
-    private fun ipv4(a: String): Pair<Int, Int>? {
+    /** Whether parsed address bytes fall in one of the ranges [privateAddress] names. */
+    fun privateBytes(b: ByteArray): Boolean {
+        val o = b.map { it.toInt() and 0xFF }
+        return when (b.size) {
+            4 -> o[0] == 10 || (o[0] == 172 && o[1] in 16..31) || (o[0] == 192 && o[1] == 168) ||
+                (o[0] == 169 && o[1] == 254) || (o[0] == 100 && o[1] in 64..127)
+            16 -> (o[0] and 0xFE) == 0xFC || (o[0] == 0xFE && (o[1] and 0xC0) == 0x80)
+            else -> false
+        }
+    }
+
+    /**
+     * A strict IP literal: its canonical spelling and its bytes, or null.
+     * IPv4 is exactly four decimal octets 0..255 with no leading zero (a
+     * libc `inet_aton` reads `010` as octal 8, `0x0a` as hex, `10.1` and
+     * `167772161` as other addresses: all refused). IPv6 is hex groups with
+     * at most one `::`, no zone id (`%`) and no embedded IPv4; its canonical
+     * form is RFC 5952 (lower case, no leading zeros, longest zero run as `::`).
+     */
+    fun canonicalAddress(a: String): Pair<String, ByteArray>? = ipv4(a) ?: ipv6(a)
+
+    private fun ipv4(a: String): Pair<String, ByteArray>? {
         val parts = a.split('.')
         if (parts.size != 4) return null
         val n = parts.map { p ->
             if (p.isEmpty() || p.length > 3 || !p.all { it in '0'..'9' }) return null
+            if (p.length > 1 && p[0] == '0') return null
             p.toInt().takeIf { it <= 255 } ?: return null
         }
-        return n[0] to n[1]
+        return n.joinToString(".") to ByteArray(4) { n[it].toByte() }
     }
 
-    /** The first 16 bits of a well-formed IPv6 literal, or null. */
-    private fun ipv6FirstHextet(a: String): Int? {
-        if (':' !in a || '.' in a) return null
+    private fun ipv6(a: String): Pair<String, ByteArray>? {
+        if (':' !in a || '.' in a || '%' in a) return null
         val halves = a.split("::")
         if (halves.size > 2) return null
         val groups = halves.map { h -> if (h.isEmpty()) emptyList() else h.split(':') }
@@ -168,7 +207,23 @@ object PairLinks {
         if (all.any { g -> g.isEmpty() || g.length > 4 || !g.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' } }) return null
         if (halves.size == 1 && all.size != 8) return null
         if (halves.size == 2 && all.size > 7) return null
-        return if (groups[0].isEmpty()) 0 else groups[0][0].toInt(16)
+        val head = groups[0].map { it.toInt(16) }
+        val tail = groups.getOrNull(1).orEmpty().map { it.toInt(16) }
+        val h = head + List(8 - head.size - tail.size) { 0 } + tail
+        val bytes = ByteArray(16) { i -> (if (i % 2 == 0) h[i / 2] shr 8 else h[i / 2] and 0xFF).toByte() }
+        // RFC 5952: compress the longest run (≥ 2) of zero groups, the first on a tie.
+        var bestAt = -1; var bestLen = 0; var i = 0
+        while (i < 8) {
+            if (h[i] != 0) { i++; continue }
+            var j = i
+            while (j < 8 && h[j] == 0) j++
+            if (j - i > bestLen) { bestAt = i; bestLen = j - i }
+            i = j
+        }
+        val hex = h.map { Integer.toHexString(it) }
+        val canon = if (bestLen < 2) hex.joinToString(":")
+        else hex.subList(0, bestAt).joinToString(":") + "::" + hex.subList(bestAt + bestLen, 8).joinToString(":")
+        return canon to bytes
     }
 
     /** First value wins for a repeated key (as Uri.getQueryParameter does); '+' stays '+'. Null on a bad escape. */
@@ -266,4 +321,13 @@ object PairGate {
     }
 
     fun isStale(backgroundedAt: Long, now: Long) = now - backgroundedAt > STALE_MS
+}
+
+/**
+ * The second check on a LAN address: the platform's own numeric parser (the
+ * one a socket connect reaches) must read the canonical literal to the same
+ * bytes the pure check range-tested.
+ */
+val AndroidDialler = PairLinks.Dialler { canonical, bytes ->
+    runCatching { android.net.InetAddresses.parseNumericAddress(canonical).address.contentEquals(bytes) }.getOrDefault(false)
 }

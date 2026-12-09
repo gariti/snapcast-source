@@ -12,7 +12,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.lattice.app.lx.LxIconButton
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,7 +57,7 @@ import kotlinx.coroutines.delay
  * two per broker. Tap = go there (waking it first). Long-press = Stop · End
  * · Forget, the last two asking in red. The bottom band starts a session.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (Int) -> Unit, onGo: (Key) -> Unit) {
     val lx = LxTheme.current
@@ -108,12 +118,28 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
         }
     }
 
+    // The "+" in the top band (C1, C2): the New session field takes the caret,
+    // the keyboard comes up, and the field is brought into view.
+    val newFocus = remember { FocusRequester() }
+    val newIntoView = remember { BringIntoViewRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
+    fun newSession() {
+        newFocus.requestFocus()
+        keyboard?.show()
+        scope.launch { delay(250); newIntoView.bringIntoView() }   // after the keyboard has risen
+    }
+
     val linked = linkCaption(app)
+    val newLabel = stringResource(R.string.new_session)
     PageFrame(
         title = stringResource(R.string.app_name_lower),
         caption = AnnotatedString(linked),
         paneName = stringResource(R.string.all_sessions),
         actions = actions, onTurn = onTurn,
+        trailing = {
+            LxIconButton(Icons.Outlined.Add, newLabel, modifier = Modifier.padding(start = lx.u(0.5f))) { newSession() }
+        },
         bottom = {
             status?.let { (t, tone) -> LxStatus(t, tone) }
             dict.failure?.let { LxStatus(it, StatusTone.Error) }
@@ -140,7 +166,7 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
                     }
                 }
             }
-            PromptField(text, { text = it }, stringResource(R.string.new_session))
+            PromptField(text, { text = it }, newLabel, modifier = Modifier.bringIntoViewRequester(newIntoView), focus = newFocus)
             BandRow(if (dictating && dict.mine) stringResource(R.string.hearing_you) else null) {
                 band.right?.let { b ->
                     when (b) {

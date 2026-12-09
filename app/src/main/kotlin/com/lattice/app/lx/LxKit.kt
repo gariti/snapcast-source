@@ -49,6 +49,9 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -202,6 +205,23 @@ fun LxDoorRow(
     }
 }
 
+/**
+ * How many menus and asks are up. The stage's Back chain ([com.lattice.app.BackNav])
+ * stands aside while any is, so their own Back handler closes them first.
+ */
+object LxOverlays {
+    var open by mutableIntStateOf(0)
+}
+
+/** Counts this overlay in [LxOverlays] while [shown]. */
+@Composable
+private fun CountOverlay(shown: Boolean) {
+    DisposableEffect(shown) {
+        if (shown) LxOverlays.open++
+        onDispose { if (shown) LxOverlays.open-- }
+    }
+}
+
 /** One verb in an [LxMenu]: [danger] verbs are drawn in the warn text (their ask is the red one). */
 data class MenuItem(val label: String, val caption: String? = null, val danger: Boolean = false, val enabled: Boolean = true, val run: () -> Unit)
 
@@ -213,6 +233,7 @@ data class MenuItem(val label: String, val caption: String? = null, val danger: 
 fun LxMenu(shown: Boolean, title: String, items: List<MenuItem>, onDismiss: () -> Unit) {
     val lx = LxTheme.current
     BackHandler(enabled = shown, onBack = onDismiss)
+    CountOverlay(shown)
     LxOverlay(shown, onDismiss) {
         Column(
             Modifier.fillMaxWidth().semantics { paneTitle = title },
@@ -242,6 +263,7 @@ fun LxAsk(
 ) {
     val lx = LxTheme.current
     BackHandler(enabled = shown, onBack = onKeep)
+    CountOverlay(shown)
     LxOverlay(shown, onKeep, rim = if (danger) lx.roles.confirm else null) {
         Column(Modifier.fillMaxWidth().semantics { paneTitle = title }) {
             LxText(title, Type.heading, maxLines = 3)

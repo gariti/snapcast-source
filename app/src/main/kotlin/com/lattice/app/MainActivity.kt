@@ -257,7 +257,7 @@ class MainActivity : ComponentActivity() {
         }
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val stored = PairLinks.Stored(prefs.getString(KEY_PSK, "") ?: "", prefs.getString(KEY_HOST, "") ?: "", LinkHosts.lan(this))
-        when (val d = PairLinks.decide(intent.dataString, stored)) {
+        when (val d = PairLinks.decide(intent.dataString, stored, AndroidDialler)) {
             is PairLinks.Decision.Refuse -> setPairStatus(refusal(d), StatusTone.Error)
             is PairLinks.Decision.NoOp -> setPairStatus(getString(R.string.qr_already_paired, d.host), StatusTone.Ok)
             is PairLinks.Decision.ConfirmFirst, is PairLinks.Decision.ConfirmReplace ->
