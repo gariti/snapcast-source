@@ -532,7 +532,11 @@ object Conversation {
                 .setBufferSizeInBytes(maxOf(min, FRAME_BYTES * 3))
                 .build()
             if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); return null }
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            // Full transient focus, not MAY_DUCK: the music PAUSES while a reply
+            // plays and resumes after (the user, 2026-12-09: ducked music under
+            // the reply sounded worse and cut in and out). Focus is kept across
+            // back-to-back utterances (Cmd.End above), so one reply is one pause.
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(attrs)
                 .setOnAudioFocusChangeListener { change ->
                     if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
