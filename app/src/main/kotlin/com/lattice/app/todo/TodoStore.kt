@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -184,8 +185,15 @@ object TodoStore {
      * refresh the user would call one (app open, the 15-min one, pull down),
      * so struck rows move to the done fold; a refresh right after a change
      * keeps them in place. True when home-services answered.
+     *
+     * Always on IO: the Todo page calls this from a LaunchedEffect and from
+     * pull-to-refresh (the Main dispatcher), and HttpURLConnection there
+     * throws NetworkOnMainThreadException, so the page said "offline" on
+     * every open until the worker caught up (2.2.0 on the Pixel, 2026-12-12).
      */
-    suspend fun sync(clearStruck: Boolean): Boolean = syncing.withLock {
+    suspend fun sync(clearStruck: Boolean): Boolean = withContext(Dispatchers.IO) { syncLocked(clearStruck) }
+
+    private suspend fun syncLocked(clearStruck: Boolean): Boolean = syncing.withLock {
         val ctx = appCtx ?: return false
         while (true) {
             val op = synchronized(lock) { _state.value.ops.firstOrNull() }?.also { inFlight = it } ?: break
