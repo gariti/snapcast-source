@@ -108,13 +108,21 @@ fun SessionDial(
     var hubY by remember { mutableFloatStateOf(0f) }
     val curIndex by rememberUpdatedState(index)
     val curN by rememberUpdatedState(n)
+    // The gesture coroutine below outlives this composition (keyed on the edge and
+    // the screen size only), so it must reach the CURRENT callbacks: [onGo] closes
+    // over the stage's page list, and a stale one resolved a detent against the
+    // sessions that existed when the dial was first drawn (a newer session's
+    // detent landed on an old page, 2026-12-12).
+    val curOnGo by rememberUpdatedState(onGo)
+    val curOnOut by rememberUpdatedState(onOut)
+    val curOnPreview by rememberUpdatedState(onPreview)
     val cur = DialMath.detent(turn, n)
 
     fun close(goTo: Int?) {
         out = false
-        onOut(false)
-        onPreview(null)
-        if (goTo != null && goTo != curIndex) onGo(goTo)
+        curOnOut(false)
+        curOnPreview(null)
+        if (goTo != null && goTo != curIndex) curOnGo(goTo)
     }
     // Back closes the dial through the stage's one Back chain ([BackNav]): it bumps [cancel].
     LaunchedEffect(cancel) { if (cancel > 0 && out) close(null) }
@@ -188,7 +196,7 @@ fun SessionDial(
                             var prevA = DialMath.angle(in0, p0.y, hubOut, hubY)
                             var last = start
                             out = true
-                            onOut(true)
+                            curOnOut(true)
                             if (right != app.dialRight) {
                                 app.dialRight = right
                                 app.onDialChange(app.dialBandDp, app.dialPosition, right)
@@ -212,7 +220,7 @@ fun SessionDial(
                                 if (d != last) {
                                     last = d
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    onPreview(if (d == start) null else d)
+                                    curOnPreview(if (d == start) null else d)
                                 }
                                 if (ch.positionChange() != Offset.Zero) ch.consume()
                                 if (!ch.pressed) ended = true

@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -360,6 +361,11 @@ fun PageFrame(
 ) {
     val lx = LxTheme.current
     val threshold = with(LocalDensity.current) { 72.dp.toPx() }
+    // The band's drag handler lives as long as the page; [onTurn] closes over the
+    // stage's index, which is stale when the page was first drawn as a dial
+    // preview (index still the list): a swipe then turned from the list, i.e. to
+    // the Desk (2026-12-12). Always call the current one.
+    val turnNow by rememberUpdatedState(onTurn)
     Column(
         Modifier.fillMaxSize().stageInsets()
             .padding(start = lx.u(1.1f), end = lx.u(1.1f), top = lx.u(0.6f), bottom = lx.u(0.6f))
@@ -371,7 +377,7 @@ fun PageFrame(
                     var dx = 0f
                     detectHorizontalDragGestures(
                         onDragStart = { dx = 0f },
-                        onDragEnd = { val t = DialMath.fling(1, 3, dx, threshold); if (t != 1) onTurn(t - 1) },
+                        onDragEnd = { val t = DialMath.fling(1, 3, dx, threshold); if (t != 1) turnNow(t - 1) },
                         onHorizontalDrag = { _, d -> dx += d },
                     )
                 },
