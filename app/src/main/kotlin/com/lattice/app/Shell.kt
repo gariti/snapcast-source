@@ -92,7 +92,7 @@ enum class MorePage { Music, Hidden, Link }
 
 /**
  * The app: one STAGE of pages on the bare card (the desk's blurred wallpaper
- * under a haze). Detent 0 is the Desk (everything the app did before
+ * under a haze). Detent 0 is the Todo page, 1 the Desk (everything the app did before
  * sessions, minus the mirror), detent 1 the session list, then one page per
  * awake Agent Session. The session dial on either edge turns between them.
  * Before pairing, or while the desk does not answer, one card replaces the
@@ -126,8 +126,15 @@ fun LatticeApp(app: AppState) {
         if (notice) { PairGate.notice.value = false; if (paired) { sheet = Sheet.Pairing; windowId = null } }
     }
 
+    // The todo widget opened the app while the desk is not linked: the Todo page
+    // alone (it talks to home-services, not the desk); Back returns to the card.
+    var todoAlone by remember { mutableStateOf(false) }
+    LaunchedEffect(app.todoFocus, ready) { if (app.todoFocus != null && !ready) todoAlone = true; if (ready) todoAlone = false }
+    BackHandler(enabled = todoAlone && !ready && sheet == null) { todoAlone = false }
+
     Box(Modifier.fillMaxSize().lxBackdrop()) {
         when {
+            todoAlone && !ready && sheet == null -> TodoPage(app, emptyList(), onTurn = {})
             !paired -> LxStage(Modifier.stageInsets()) { FirstRunCard(app, Modifier.weight(1f)) }
             !ready && sheet == null -> LxStage(Modifier.stageInsets()) {
                 LinkLostCard(app = app, since = lostSince, modifier = Modifier.weight(1f), onMore = { sheet = Sheet.Settings; morePage = null })
@@ -210,7 +217,7 @@ private fun Stage(
         if (sessOk) Link.sessions.pages(frozen = onSession || dialOut) else emptyList()
     }
     val keys = pages.map { it.key }
-    val n = 2 + keys.size
+    val n = SessionLogic.FIRST + keys.size
     // A remembered session that is gone (asleep, ended) falls back to the list.
     val index = SessionLogic.indexOf(savedKey, keys).coerceIn(0, n - 1)
     fun go(i: Int) {
@@ -236,11 +243,14 @@ private fun Stage(
         }
         app.openRequest = null
     }
+    // The todo widget opened the app: its page (the page scrolls itself and clears the request).
+    LaunchedEffect(app.todoFocus) { if (app.todoFocus != null && index != SessionLogic.TODO) go(SessionLogic.TODO) }
+
     // The page appears once the store lists it as a page; then go there.
     LaunchedEffect(pendingPage, keys) {
         val k = pendingPage ?: return@LaunchedEffect
         val i = keys.indexOf(k)
-        if (i >= 0) { go(i + 2); pendingPage = null }
+        if (i >= 0) { go(i + SessionLogic.FIRST); pendingPage = null }
     }
 
     val shown = preview ?: index
@@ -249,9 +259,9 @@ private fun Stage(
     }
 
     val titles = remember(pages) {
-        listOf(ctx.getString(R.string.desk_title), ctx.getString(R.string.all_sessions)) + pages.map { it.title.ifBlank { it.name } }
+        listOf(ctx.getString(R.string.todo_page), ctx.getString(R.string.desk_title), ctx.getString(R.string.all_sessions)) + pages.map { it.title.ifBlank { it.name } }
     }
-    val states = listOf("", "") + pages.map { it.state }
+    val states = listOf("", "", "") + pages.map { it.state }
     val nextA = stringResource(R.string.act_next_session)
     val prevA = stringResource(R.string.act_prev_session)
     val actions = listOf(
@@ -303,12 +313,13 @@ private fun Stage(
         ) { i ->
             Box(Modifier.fillMaxSize().alpha(if (preview != null) 0.55f else 1f)) {
                 when {
-                    i == SessionLogic.DESK -> DeskPage(app, ready, actions, turn, onSheet)
+                    i == SessionLogic.TODO -> TodoPage(app, actions, turn)
+                    i == SessionLogic.DESK -> DeskPage(app, ready, actions, turn, onSheet, onTodo = { go(SessionLogic.TODO) })
                     !sessOk -> NoSessionsPage(app, actions, turn)
                     i == SessionLogic.LIST -> ListPage(app, actions, turn, onGo = { k -> pendingPage = k })
-                    else -> keys.getOrNull(i - 2)?.let { k ->
+                    else -> keys.getOrNull(i - SessionLogic.FIRST)?.let { k ->
                         SessionPage(
-                            key = k, session = pages[i - 2], brokers = brokers, actions = actions, onTurn = turn,
+                            key = k, session = pages[i - SessionLogic.FIRST], brokers = brokers, actions = actions, onTurn = turn,
                             converse = converseOn == k, onConverseTaken = { converseOn = null },
                             onGone = { go(SessionLogic.LIST) },
                         )

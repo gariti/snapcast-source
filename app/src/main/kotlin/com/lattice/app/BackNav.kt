@@ -16,11 +16,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
  *  3. a conversation ends;
  *  4. the Desk page leaves its terminal / web view (a web page with history
  *     goes back a page first);
- *  5. a session page or the Desk page turns to the session list;
+ *  5. a session page, the Desk page or the Todo page turns to the session list;
  *  6. on the list itself Back is the system's: the app leaves.
  */
 object BackNav {
-    enum class Page { Desk, List, Session }
+    enum class Page { Todo, Desk, List, Session }
 
     enum class Action { Dialog, CloseSheet, CloseDial, LeaveConversation, LeaveDeskView, ToList, Exit }
 
@@ -47,6 +47,7 @@ object BackNav {
     fun handled(a: Action): Boolean = a != Action.Dialog && a != Action.Exit
 
     fun page(index: Int): Page = when (index) {
+        SessionLogic.TODO -> Page.Todo
         SessionLogic.DESK -> Page.Desk
         SessionLogic.LIST -> Page.List
         else -> Page.Session

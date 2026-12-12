@@ -12,8 +12,8 @@ android {
         applicationId = "com.lattice.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 28
-        versionName = "2.1.1"
+        versionCode = 29
+        versionName = "2.2.0"
         // The gesture tests are the only way to put TWO fingers on this app:
         // a stock Pixel refuses `sendevent` to /dev/input/* from adb, and
         // `adb shell input` has never spoken multi-touch.
@@ -90,8 +90,13 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.jtransforms)
+    // Todo: the home-screen widget (Glance) and its 15-min refresh / send-when-online (WorkManager).
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.work.runtime.ktx)
 
     testImplementation(libs.junit)
+    // org.json is a stub in JVM unit tests; the real one parses the todo API's replies there.
+    testImplementation(libs.org.json)
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)

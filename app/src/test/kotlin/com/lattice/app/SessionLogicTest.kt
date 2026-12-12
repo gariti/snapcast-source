@@ -196,15 +196,18 @@ class SessionLogicTest {
         val pages = listOf(Key("", "a"), Key("v3", "b"))
         assertEquals(SessionLogic.LIST, SessionLogic.indexOf(null, pages))
         assertEquals(SessionLogic.DESK, SessionLogic.indexOf("desk", pages))
+        assertEquals(SessionLogic.TODO, SessionLogic.indexOf("todo", pages))
+        assertEquals("todo", SessionLogic.pageKey(SessionLogic.TODO, pages))
+        assertEquals(SessionLogic.FIRST + 1, SessionLogic.indexOf(SessionLogic.pageKey(SessionLogic.FIRST + 1, pages), pages))
         assertEquals(3, SessionLogic.indexOf(SessionLogic.pageKey(3, pages), pages))
         assertEquals(SessionLogic.LIST, SessionLogic.indexOf("s:/gone", pages))
     }
 
     @Test fun attachesThePageAndItsNeighboursAtMostFour() {
         val pages = (0 until 8).map { Key("", "s$it") }
-        assertEquals(listOf("s3", "s2", "s4", "s5"), SessionLogic.attachKeys(5, pages).map { it.s })
-        assertEquals(listOf("s0", "s1"), SessionLogic.attachKeys(1, pages).map { it.s })   // on the list: the first sessions
-        assertEquals(listOf("s7", "s6"), SessionLogic.attachKeys(9, pages).map { it.s })
+        assertEquals(listOf("s3", "s2", "s4", "s5"), SessionLogic.attachKeys(SessionLogic.FIRST + 3, pages).map { it.s })
+        assertEquals(listOf("s0", "s1"), SessionLogic.attachKeys(SessionLogic.LIST, pages).map { it.s })   // on the list: the first sessions
+        assertEquals(listOf("s7", "s6"), SessionLogic.attachKeys(SessionLogic.FIRST + 7, pages).map { it.s })
     }
 
     // ---- deep links: what an intent may do -------------------------------------

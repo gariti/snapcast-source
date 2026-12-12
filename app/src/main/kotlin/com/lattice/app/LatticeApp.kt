@@ -28,8 +28,13 @@ class AppState(
     var dialBandDp by mutableStateOf(dialBandDp)
     var dialPosition by mutableStateOf(dialPosition)
     var dialRight by mutableStateOf(dialRight)
-    /** The page to open on: "desk", "list" or "s:<b>/<s>"; null = never opened (the list). */
+    /** The page to open on: "todo", "desk", "list" or "s:<b>/<s>"; null = never opened (the list). */
     var lastPage by mutableStateOf(lastPage)
     /** A one-shot request from an intent (a notification, the Converse tile); [SessionLogic.open] says what it may do. */
     var openRequest by mutableStateOf<SessionLogic.OpenRequest?>(null)
+    /**
+     * The todo widget opened the app (one-shot): the Todo page, scrolled to
+     * this todo; [com.lattice.app.todo.Todos.DONE] = on its done fold; "" = the top.
+     */
+    var todoFocus by mutableStateOf<String?>(null)
 }

@@ -224,25 +224,31 @@ object SessionLogic {
 
     // ---- the pages ----------------------------------------------------------------
 
-    /** Detent 0 is the Desk, detent 1 the list, then one per session page. */
-    const val DESK = 0
-    const val LIST = 1
+    /**
+     * Detent 0 is the Todo page (one left of the Desk, lattice-phone-todo T1),
+     * 1 the Desk, 2 the list, then one per session page from [FIRST].
+     */
+    const val TODO = 0
+    const val DESK = 1
+    const val LIST = 2
+    const val FIRST = 3
 
     /** Where a remembered page key lands now; a session that went away falls back to the list. */
     fun indexOf(saved: String?, pages: List<SessProtocol.Key>): Int = when (saved) {
         null, "list" -> LIST
         "desk" -> DESK
-        else -> pages.indexOfFirst { keyString(it) == saved }.let { if (it < 0) LIST else it + 2 }
+        "todo" -> TODO
+        else -> pages.indexOfFirst { keyString(it) == saved }.let { if (it < 0) LIST else it + FIRST }
     }
 
     fun keyString(k: SessProtocol.Key): String = "s:${k.b}/${k.s}"
     fun pageKey(index: Int, pages: List<SessProtocol.Key>): String = when (index) {
-        DESK -> "desk"; LIST -> "list"; else -> pages.getOrNull(index - 2)?.let { keyString(it) } ?: "list"
+        TODO -> "todo"; DESK -> "desk"; LIST -> "list"; else -> pages.getOrNull(index - FIRST)?.let { keyString(it) } ?: "list"
     }
 
     /** The keys to keep attached: the page on screen and its neighbours, at most four. */
     fun attachKeys(index: Int, pages: List<SessProtocol.Key>): List<SessProtocol.Key> {
-        val i = index - 2
+        val i = index - FIRST
         return listOf(i, i - 1, i + 1, i + 2).mapNotNull { pages.getOrNull(it) }.take(SessProtocol.MAX_ATTACHED)
     }
 

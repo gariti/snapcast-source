@@ -57,9 +57,10 @@ class BackNavTest {
     }
 
     @Test fun pageKinds() {
+        assertEquals(Page.Todo, BackNav.page(SessionLogic.TODO))
         assertEquals(Page.Desk, BackNav.page(SessionLogic.DESK))
         assertEquals(Page.List, BackNav.page(SessionLogic.LIST))
-        assertEquals(Page.Session, BackNav.page(2))
+        assertEquals(Page.Session, BackNav.page(SessionLogic.FIRST))
         assertEquals(Page.Session, BackNav.page(9))
     }
 }

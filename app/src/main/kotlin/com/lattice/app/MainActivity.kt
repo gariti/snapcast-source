@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
         )
 
         state = appState
+        com.lattice.app.todo.Todos.init(this)
         takeOpenRequest(intent)
 
         setContent {
@@ -144,6 +145,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         PairGate.onForeground(System.currentTimeMillis())
+        // Todo: refresh when the app opens (one fetch; the widget redraws from it).
+        com.lattice.app.todo.TodoStore.syncSoon(clearStruck = true)
     }
 
     override fun onStop() {
@@ -225,6 +228,8 @@ class MainActivity : ComponentActivity() {
     private fun takeOpenRequest(intent: Intent?) {
         val st = state ?: return
         OpenGate.take()?.let { st.openRequest = it; clearExtras(intent); return }
+        // The todo widget's rows (navigation only: any app may send this).
+        intent?.getStringExtra(com.lattice.app.todo.Todos.EXTRA)?.let { st.todoFocus = it.take(64); clearExtras(intent); return }
         val session = intent?.getStringExtra(EXTRA_SESSION)
         if (!session.isNullOrBlank()) st.openRequest = SessionLogic.OpenRequest(session, converse = false, trusted = false)
         clearExtras(intent)

@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.core.content.ContextCompat
 import com.lattice.app.SessionLogic.Btn
 import com.lattice.app.lx.LxIconButton
@@ -122,6 +123,10 @@ fun PromptField(
     leading: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
     focus: FocusRequester? = null,
+    /** Colours what is typed (the todo field's todo.txt tokens). */
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    /** Set = the keyboard's Enter does this instead of starting a new line (the todo field adds). */
+    onEnter: (() -> Unit)? = null,
 ) {
     val lx = LxTheme.current
     val r = lx.roles
@@ -138,7 +143,10 @@ fun PromptField(
         leading?.invoke()
         BasicTextField(
             value = value,
-            onValueChange = onValue,
+            onValueChange = { v ->
+                if (onEnter != null && v.contains('\n')) { onValue(v.replace("\n", "")); onEnter() } else onValue(v)
+            },
+            visualTransformation = visualTransformation,
             enabled = enabled,
             maxLines = 5,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

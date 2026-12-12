@@ -232,6 +232,9 @@ object ThemeStore {
 
     val spec: ThemeSpec get() = state.value
 
+    /** Called after a new theme is drawn: the home-screen widget redraws in it (todo widget). */
+    @Volatile var onChange: ((Context) -> Unit)? = null
+
     /** Load the persisted theme once per process; later calls only remember the context. */
     fun init(context: Context) {
         val app = context.applicationContext
@@ -254,6 +257,7 @@ object ThemeStore {
             val bytes = CborLite.encode(m - "t")
             com.lattice.app.Prefs.of(ctx).edit().putString(KEY, Base64.encodeToString(bytes, Base64.NO_WRAP)).apply()
         }.onFailure { Log.w(TAG, "could not persist the theme: ${it.message}") }
+        onChange?.invoke(ctx)
     }
 }
 

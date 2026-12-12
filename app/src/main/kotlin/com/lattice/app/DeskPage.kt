@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.OpenInNew
@@ -64,10 +65,12 @@ fun DeskPage(
     actions: List<CustomAccessibilityAction>,
     onTurn: (Int) -> Unit,
     onSheet: (Sheet, Long?) -> Unit,
+    onTodo: () -> Unit = {},
 ) {
     val lx = LxTheme.current
     val ctx = LocalContext.current
     val desk by Link.desk.collectAsState()
+    val todos by com.lattice.app.todo.TodoStore.state.collectAsState()
     val listening by ListenService.active.collectAsState()
     val sending by AudioCaptureService.state.collectAsState()
     var hereId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -157,6 +160,13 @@ fun DeskPage(
 
             Spacer(Modifier.height(lx.u(0.8f)))
             LxSect(stringResource(R.string.sect_phone))
+            // The door to the Todo page (one detent left of here; lattice-phone-todo T1).
+            val openTodos = todos.rows(java.time.LocalDate.now()).count { !it.done }
+            LxDoorRow(
+                stringResource(R.string.todo_page),
+                if (todos.loaded) stringResource(R.string.todo_door_caption, openTodos) else stringResource(R.string.todo_door_caption_none),
+                icon = Icons.Outlined.Checklist,
+            ) { onTodo() }
             LxDoorRow(
                 stringResource(R.string.pairing_title),
                 if (ready) stringResource(R.string.linked_to, host) else stringResource(R.string.not_linked),
