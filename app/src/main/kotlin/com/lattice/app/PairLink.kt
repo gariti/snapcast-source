@@ -31,8 +31,15 @@ object PairLinks {
         val candidates: List<String> get() = (listOf(tailnetHost) + lan).filter { it.isNotEmpty() }.distinct()
     }
 
-    /** What is stored now. An empty [code] means not paired (the host may still hold the default). */
-    data class Stored(val code: String, val host: String, val lan: List<String> = emptyList())
+    /**
+     * What is stored now. An empty [code] means not paired (the host may still
+     * hold the default). [music] is the second desk this phone also sends its
+     * music to (see [MusicDesk]), or null.
+     */
+    data class Stored(
+        val code: String, val host: String, val lan: List<String> = emptyList(),
+        val music: Stored? = null,
+    )
 
     enum class Reason { NotPairLink, MissingCode, BadCode, NoHost, BadHost, BadPort }
 
@@ -47,10 +54,15 @@ object PairLinks {
          * Already paired: ask, in red, whether to replace [oldHost] with the
          * link's host. [codeChanges] / [lanChanges] say what differs, so a link
          * to the SAME host still says plainly that the pairing code changes.
+         *
+         * [canAdd]: the link is ANOTHER desk, so the ask also offers to keep
+         * [oldHost] and add the link's desk as the music desk (a second,
+         * media-only link; see [MusicDesk]). Never for the paired desk itself.
          */
         data class ConfirmReplace(
             val oldHost: String, val link: Link,
             val codeChanges: Boolean = true, val lanChanges: Boolean = false,
+            val canAdd: Boolean = false,
         ) : Decision {
             val sameHost: Boolean get() = oldHost == link.host
         }
@@ -132,10 +144,14 @@ object PairLinks {
         val storedCode = PairingCrypto.normalize(stored.code)
         val codeChanges = storedCode != link.code
         val lanChanges = stored.lan.toSet() != link.lan.toSet()
+        val music = stored.music
+        val sameAsMusic = music != null && music.host == link.host &&
+            PairingCrypto.normalize(music.code) == link.code && music.lan.toSet() == link.lan.toSet()
         return when {
             storedCode.isEmpty() -> Decision.ConfirmFirst(link)
             !codeChanges && !lanChanges && stored.host == link.host -> Decision.NoOp(link.host)
-            else -> Decision.ConfirmReplace(stored.host, link, codeChanges, lanChanges)
+            sameAsMusic -> Decision.NoOp(link.host)
+            else -> Decision.ConfirmReplace(stored.host, link, codeChanges, lanChanges, canAdd = stored.host != link.host)
         }
     }
 

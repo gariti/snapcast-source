@@ -44,6 +44,8 @@ import kotlinx.coroutines.launch
 class MediaSessionBeaconService : LifecycleService() {
 
     private var link: ControlChannelClient? = null
+    /** The music desk's media-only link ([MusicDesk]), or null when there is none. */
+    private var musicLink: ControlChannelClient? = null
     private var beaconJob: Job? = null
     private var commandListener: CommandUdpListener? = null
     private var commandJob: Job? = null
@@ -112,6 +114,27 @@ class MediaSessionBeaconService : LifecycleService() {
             }
         }
 
+        // The music desk: a second, media-only link (MusicDesk). Never to the
+        // paired desk itself: two links to one phone-link would evict each
+        // other on every reconnect.
+        if (musicLink == null) {
+            val music = MusicDesk.get(this)
+            if (music != null && music.host != host && music.host !in LinkHosts.all(this)) {
+                Log.i(TAG, "music desk candidates: ${music.hosts.joinToString(", ")}")
+                musicLink = ControlChannelClient(
+                    context = this,
+                    scope = lifecycleScope,
+                    hosts = music.hosts,
+                    port = ControlChannelClient.PORT_DEFAULT,
+                    normalizedPsk = music.code,
+                    mediaOnly = true,
+                ).also {
+                    it.start()
+                    MusicDesk.publish(it)
+                }
+            }
+        }
+
         // Reverse command channel (desktop -> phone): bind once, run for the
         // service's lifetime. Independent of host config (we listen on all ifaces).
         if (commandJob?.isActive != true) {
@@ -135,6 +158,12 @@ class MediaSessionBeaconService : LifecycleService() {
                         lk.sendMedia(s.isPlaying, s.sessionCount)
                         lk.sendNowPlaying(s)
                     }
+                    val ml = musicLink
+                    val musicState = ml?.state?.value ?: ControlChannelClient.LinkState.Disconnected
+                    if (ml != null && musicState is ControlChannelClient.LinkState.Connected) {
+                        ml.sendMedia(s.isPlaying, s.sessionCount)
+                        ml.sendNowPlaying(s)
+                    }
                     // Repaint the UI only when something user-visible changed.
                     val current = _serviceState.value
                     if (current is ServiceState.Running) {
@@ -148,13 +177,10 @@ class MediaSessionBeaconService : LifecycleService() {
                     }
                     // Fully event-driven: sleep until the media state OR the
                     // link state changes. Zero idle traffic, zero wakeups.
-                    val cur = Pair(s, linkState)
-                    if (lk != null) {
-                        combine(MediaSessionListener.state, lk.state) { a, b -> Pair(a, b) }
-                            .first { it != cur }
-                    } else {
-                        MediaSessionListener.state.first { it != s }
-                    }
+                    val cur = Triple(s, linkState, musicState)
+                    val down = kotlinx.coroutines.flow.flowOf<ControlChannelClient.LinkState>(ControlChannelClient.LinkState.Disconnected)
+                    combine(MediaSessionListener.state, lk?.state ?: down, ml?.state ?: down) { a, b, c -> Triple(a, b, c) }
+                        .first { it != cur }
                 }
             }
         }
@@ -169,6 +195,9 @@ class MediaSessionBeaconService : LifecycleService() {
         Conversation.detach()
         link?.stop()
         link = null
+        MusicDesk.publish(null)
+        musicLink?.stop()
+        musicLink = null
         commandListener?.close()
         commandListener = null
         commandJob?.cancel()

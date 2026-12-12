@@ -509,9 +509,10 @@ private fun PairAsk(app: AppState) {
         else -> null
     }
     val replace = d as? PairLinks.Decision.ConfirmReplace
+    val offerAdd = replace?.canAdd == true
     val lines = buildList {
-        if (replace?.codeChanges == true) add(stringResource(R.string.pair_ask_code_changes))
-        if (replace?.lanChanges == true) add(stringResource(R.string.pair_ask_lan_changes))
+        if (replace?.codeChanges == true && !offerAdd) add(stringResource(R.string.pair_ask_code_changes))
+        if (replace?.lanChanges == true && !offerAdd) add(stringResource(R.string.pair_ask_lan_changes))
         if (link != null) {
             add("")
             add(stringResource(R.string.pair_ask_dials))
@@ -519,42 +520,51 @@ private fun PairAsk(app: AppState) {
             link.ignored.forEach { add(stringResource(R.string.pair_ask_ignored, it)) }
         }
     }.joinToString("\n")
+
+    // Judge again against what is stored NOW, then act on the answer only if
+    // the staged decision is still the one this ask drew. A code typed
+    // meanwhile turns a first pairing into a replacement, which must ask in
+    // red (a new id, so this tap cannot approve it).
+    fun answer(adding: Boolean) {
+        val drawn = shown ?: return
+        val l = when (val dd = drawn.decision) {
+            is PairLinks.Decision.ConfirmFirst -> dd.link
+            is PairLinks.Decision.ConfirmReplace -> dd.link
+            else -> null
+        } ?: return
+        val now = PairLinks.decide(l, PairLinks.Stored(app.psk, app.host, LinkHosts.lan(ctx), MusicDesk.stored(ctx)))
+        when {
+            now is PairLinks.Decision.ConfirmReplace && drawn.decision !is PairLinks.Decision.ConfirmReplace ->
+                PairGate.restage(drawn.id, now)
+            now is PairLinks.Decision.NoOp -> PairGate.cancel(drawn.id)
+            // Add was offered for another desk; if it no longer is one, ask again.
+            adding && (now as? PairLinks.Decision.ConfirmReplace)?.canAdd != true -> PairGate.restage(drawn.id, now)
+            else -> if (PairGate.take(drawn.id) != null) {
+                if (adding) MainActivity.applyMusicDesk(ctx, l) else MainActivity.applyPairLink(ctx, app, l)
+                PairGate.notice.value = true
+            }
+        }
+    }
+
     LxAsk(
         shown = staged?.decision.let { it is PairLinks.Decision.ConfirmFirst || it is PairLinks.Decision.ConfirmReplace },
         title = when {
+            offerAdd -> stringResource(R.string.pair_ask_add, Names.host(replace!!.link.host))
             replace != null -> stringResource(R.string.pair_ask_replace, replace.oldHost, replace.link.host)
             else -> stringResource(R.string.pair_ask_first, link?.host ?: "")
         },
         body = when {
+            offerAdd -> stringResource(R.string.pair_ask_add_body, Names.host(replace!!.link.host), Names.host(replace.oldHost))
             replace != null -> stringResource(R.string.pair_ask_replace_body, replace.oldHost, replace.link.host)
             else -> stringResource(R.string.pair_ask_first_body, link?.host ?: "")
         } + "\n\n" + lines,
         keep = stringResource(if (replace != null) R.string.keep else R.string.cancel),
-        confirm = stringResource(if (replace != null) R.string.replace else R.string.pair),
-        danger = replace != null,
+        confirm = stringResource(when { offerAdd -> R.string.add; replace != null -> R.string.replace; else -> R.string.pair }),
+        danger = replace != null && !offerAdd,
+        alt = if (offerAdd) stringResource(R.string.replace) else null,
+        onAlt = { answer(adding = false) },
         onKeep = { shown?.let { PairGate.cancel(it.id) } },
-        onConfirm = {
-            val drawn = shown ?: return@LxAsk
-            // Judge again against what is stored NOW: a code typed meanwhile
-            // turns a first pairing into a replacement, which must ask in red
-            // (a new id, so this tap cannot approve it).
-            val l = when (val dd = drawn.decision) {
-                is PairLinks.Decision.ConfirmFirst -> dd.link
-                is PairLinks.Decision.ConfirmReplace -> dd.link
-                else -> null
-            } ?: return@LxAsk
-            val now = PairLinks.decide(l, PairLinks.Stored(app.psk, app.host, LinkHosts.lan(ctx)))
-            when {
-                now is PairLinks.Decision.ConfirmReplace && drawn.decision !is PairLinks.Decision.ConfirmReplace ->
-                    PairGate.restage(drawn.id, now)
-                now is PairLinks.Decision.NoOp -> PairGate.cancel(drawn.id)
-                // Applies only if the staged decision is still the one drawn.
-                else -> if (PairGate.take(drawn.id) != null) {
-                    MainActivity.applyPairLink(ctx, app, l)
-                    PairGate.notice.value = true
-                }
-            }
-        },
+        onConfirm = { answer(adding = offerAdd) },
     )
 }
 

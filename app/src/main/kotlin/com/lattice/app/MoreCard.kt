@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.Computer
@@ -38,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import com.lattice.app.lx.ButtonKind
 import com.lattice.app.lx.Hint
+import com.lattice.app.lx.LxAsk
 import com.lattice.app.lx.LxButton
 import com.lattice.app.lx.LxCaption
 import com.lattice.app.lx.LxCard
@@ -187,6 +189,10 @@ fun PairingCard(app: AppState, linkedSince: Long) {
     val linked = st is ControlChannelClient.LinkState.Connected
     val qrStatus by MainActivity.pairStatus.collectAsState()
     val unpairArm = rememberArm()
+    val music by MusicDesk.desk.collectAsState()
+    val musicClient by MusicDesk.client.collectAsState()
+    val musicSt by (musicClient?.state ?: remember { MutableStateFlow(ControlChannelClient.LinkState.Disconnected) }).collectAsState()
+    var forgetMusic by remember { mutableStateOf(false) }
     val pairing = rememberPairingState()
     val strings = rememberPairingStrings()
     var typing by remember { mutableStateOf(false) }
@@ -195,54 +201,83 @@ fun PairingCard(app: AppState, linkedSince: Long) {
     val viaLan = remember(app.host) { !app.host.contains(".ts.net") }
     androidx.activity.compose.BackHandler(enabled = typing) { typing = false }
 
-    LxCard(
-        active = true,
-        top = {
-            Column(Modifier.weight(1f)) {
-                LxWordmark(stringResource(R.string.pairing_title))
-                LxCaption(Names.host(app.host).ifBlank { stringResource(R.string.desktop) })
-            }
-        },
-        tile = {
-            Column(Modifier.verticalScroll(rememberScrollState()).alpha(if (typing) 0.45f else 1f)) {
-                LxSection(stringResource(R.string.link), here = true)
-                LxRow(
-                    if (linked) stringResource(R.string.linked) else stringResource(R.string.not_answering).replaceFirstChar(Char::uppercase),
-                    listOfNotNull(
-                        if (linked) (if (viaLan) stringResource(R.string.same_network) else stringResource(R.string.on_tailscale)) else null,
-                        time?.let { stringResource(R.string.since, it) },
-                    ).joinToString(" · ").ifBlank { null },
-                    icon = Icons.Filled.Computer,
-                )
-                LxSectionGap()
-                LxSection(stringResource(R.string.pairing))
-                LxRow(stringResource(R.string.pair_again), stringResource(R.string.pair_again_meta), icon = Icons.Filled.QrCodeScanner, chevron = true) { openScanner(ctx) }
-                LxDivider()
-                LxRow(stringResource(R.string.type_a_code), stringResource(R.string.type_a_code_meta), icon = Icons.Filled.Keyboard, chevron = true) { typing = true }
-                qrStatus?.let { (text, tone) -> LxStatus(text, tone) }
-            }
-            if (typing) {
-                Spacer(Modifier.height(lx.u(0.6f)))
-                PairingDialog(app, pairing, enabled = !pairing.searching)
-            }
-        },
-        bottom = {
-            if (typing) {
-                LxHints(listOf(Hint("◀", stringResource(R.string.back_to_scan))))
-                if (pairing.complete(app.psk)) LxButton(stringResource(R.string.connect), ButtonKind.Primary, enabled = !pairing.searching) {
-                    pairing.connect(ctx, app, scope, strings)
+    Box {
+        LxCard(
+            active = true,
+            top = {
+                Column(Modifier.weight(1f)) {
+                    LxWordmark(stringResource(R.string.pairing_title))
+                    LxCaption(Names.host(app.host).ifBlank { stringResource(R.string.desktop) })
                 }
-            } else {
-                LxHints(
-                    if (unpairArm.armed) listOf(Hint(stringResource(R.string.hint_tap), stringResource(R.string.tap_again_to_unpair)))
-                    else listOf(Hint("◀", stringResource(R.string.hint_back)))
-                )
-                LxButton(stringResource(R.string.unpair), ButtonKind.Danger, armed = unpairArm.armed) {
-                    if (unpairArm.press()) { app.psk = ""; app.onPskChange("") }
+            },
+            tile = {
+                Column(Modifier.verticalScroll(rememberScrollState()).alpha(if (typing) 0.45f else 1f)) {
+                    LxSection(stringResource(R.string.link), here = true)
+                    LxRow(
+                        if (linked) stringResource(R.string.linked) else stringResource(R.string.not_answering).replaceFirstChar(Char::uppercase),
+                        listOfNotNull(
+                            if (linked) (if (viaLan) stringResource(R.string.same_network) else stringResource(R.string.on_tailscale)) else null,
+                            time?.let { stringResource(R.string.since, it) },
+                        ).joinToString(" · ").ifBlank { null },
+                        icon = Icons.Filled.Computer,
+                    )
+                    music?.let { m ->
+                        LxSectionGap()
+                        LxSection(stringResource(R.string.music_desk))
+                        // Tap to stop sending; it asks in red first.
+                        LxRow(
+                            Names.host(m.host),
+                            stringResource(if (musicSt is ControlChannelClient.LinkState.Connected) R.string.music_desk_linked else R.string.music_desk_not_answering),
+                            icon = Icons.Filled.MusicNote,
+                            chevron = true,
+                        ) { forgetMusic = true }
+                    }
+                    LxSectionGap()
+                    LxSection(stringResource(R.string.pairing))
+                    LxRow(stringResource(R.string.pair_again), stringResource(R.string.pair_again_meta), icon = Icons.Filled.QrCodeScanner, chevron = true) { openScanner(ctx) }
+                    LxDivider()
+                    LxRow(stringResource(R.string.type_a_code), stringResource(R.string.type_a_code_meta), icon = Icons.Filled.Keyboard, chevron = true) { typing = true }
+                    qrStatus?.let { (text, tone) -> LxStatus(text, tone) }
                 }
-            }
-        },
-    )
+                if (typing) {
+                    Spacer(Modifier.height(lx.u(0.6f)))
+                    PairingDialog(app, pairing, enabled = !pairing.searching)
+                }
+            },
+            bottom = {
+                if (typing) {
+                    LxHints(listOf(Hint("◀", stringResource(R.string.back_to_scan))))
+                    if (pairing.complete(app.psk)) LxButton(stringResource(R.string.connect), ButtonKind.Primary, enabled = !pairing.searching) {
+                        pairing.connect(ctx, app, scope, strings)
+                    }
+                } else {
+                    LxHints(
+                        if (unpairArm.armed) listOf(Hint(stringResource(R.string.hint_tap), stringResource(R.string.tap_again_to_unpair)))
+                        else listOf(Hint("◀", stringResource(R.string.hint_back)))
+                    )
+                    LxButton(stringResource(R.string.unpair), ButtonKind.Danger, armed = unpairArm.armed) {
+                        if (unpairArm.press()) { app.psk = ""; app.onPskChange("") }
+                    }
+                }
+            },
+        )
+        music?.let { m ->
+            LxAsk(
+                shown = forgetMusic,
+                title = stringResource(R.string.forget_music_desk_ask, Names.host(m.host)),
+                body = stringResource(R.string.forget_music_desk_body, Names.host(m.host)),
+                keep = stringResource(R.string.keep),
+                confirm = stringResource(R.string.stop_sending),
+                onKeep = { forgetMusic = false },
+                onConfirm = {
+                    forgetMusic = false
+                    MusicDesk.forget(ctx)
+                    // Bounce the beacon: the music desk's link ends now.
+                    if (MediaSessionListener.isAccessGranted(ctx)) { MediaSessionBeaconService.stop(ctx); MediaSessionBeaconService.start(ctx) }
+                },
+            )
+        }
+    }
 }
 
 /** More › Music detection: the notification-access beacon, in words. */

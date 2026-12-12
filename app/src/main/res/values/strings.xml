@@ -65,6 +65,16 @@
     <string name="pair_ask_lan_changes">The local-network addresses change.</string>
     <string name="pair">Pair</string>
     <string name="replace">Replace</string>
+    <string name="add">Add</string>
+    <string name="pair_ask_add">Send your music to %1$s too?</string>
+    <string name="pair_ask_add_body">Add: %1$s also shows what this phone is playing, and its play, pause, next and previous keys steer it. Everything else stays with %2$s.\n\nReplace: the link to %2$s stops working and %1$s gets all of it instead. Use only a code you just scanned from your own desktop.</string>
+    <string name="music_desk_added">%1$s gets your music too (%2$s)</string>
+    <string name="music_desk">Music also on</string>
+    <string name="music_desk_linked">linked · music only</string>
+    <string name="music_desk_not_answering">not answering · music only</string>
+    <string name="forget_music_desk_ask">Stop sending music to %1$s?</string>
+    <string name="forget_music_desk_body">%1$s stops showing what this phone plays. To add it again, scan its pairing code.</string>
+    <string name="stop_sending">Stop</string>
     <string name="qr_missing_code">That code is missing its pairing key; make a new one on the desktop.</string>
 
     <!-- the canvas card -->

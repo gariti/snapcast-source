@@ -77,7 +77,15 @@ class ControlChannelClient(
     hosts: List<String>,
     private val port: Int,
     private val normalizedPsk: String,
+    /**
+     * The music desk's link ([MusicDesk]): offers proto 1 and only
+     * [MusicDesk.CAPS], and acts on media commands alone.
+     */
+    private val mediaOnly: Boolean = false,
 ) {
+    private val myProto: Long = if (mediaOnly) 1L else PROTO_VERSION
+    private val myCaps: List<String> = if (mediaOnly) MusicDesk.CAPS else CLIENT_CAPS
+
     // Application context: the reference is held for the life of the reconnect
     // loop, which is longer than any single onStartCommand.
     private val appContext = context.applicationContext
@@ -430,15 +438,15 @@ class ControlChannelClient(
             val myNonce = ByteArray(NONCE_LEN).also { SecureRandom().nextBytes(it) }
             writeFrameTo(out, mapOf(
                 "t" to "hello",
-                "proto" to PROTO_VERSION,
+                "proto" to myProto,
                 "device" to deviceName(),
                 "app" to BuildConfig.VERSION_NAME,
-                "caps" to CLIENT_CAPS,
+                "caps" to myCaps,
                 "nonce" to myNonce,
             ))
             val hello = readFrame(input, MAX_FRAME_V1)
             if (hello["t"] != "hello") throw Exception("expected hello, got ${hello["t"]}")
-            val proto = minOf(hello["proto"] as? Long ?: 0L, PROTO_VERSION)
+            val proto = minOf(hello["proto"] as? Long ?: 0L, myProto)
             if (proto < 1) throw Exception("no common protocol version")
             val theirNonce = hello["nonce"] as? ByteArray ?: throw Exception("hello missing nonce")
             val proof = hello["proof"] as? ByteArray ?: throw Exception("hello missing proof")
@@ -503,9 +511,12 @@ class ControlChannelClient(
                     val arg = (msg["arg"] as? Long) ?: 0L
                     if (cmd == MediaSessionListener.CMD_SEEK) Log.i(TAG, "cmd seek arg=$arg ms")
                     else Log.d(TAG, "cmd=$cmd arg=$arg")
-                    when (cmd) {
-                        CMD_PAUSE_CAPTURE -> AudioCaptureService.setPaused(true)
-                        CMD_RESUME_CAPTURE -> AudioCaptureService.setPaused(false)
+                    when {
+                        // The music desk steers the player, never the capture.
+                        mediaOnly && (cmd == CMD_PAUSE_CAPTURE || cmd == CMD_RESUME_CAPTURE) ->
+                            Log.i(TAG, "music desk: capture cmd $cmd ignored")
+                        cmd == CMD_PAUSE_CAPTURE -> AudioCaptureService.setPaused(true)
+                        cmd == CMD_RESUME_CAPTURE -> AudioCaptureService.setPaused(false)
                         else -> MediaSessionListener.applyCommand(cmd, arg)
                     }
                 }

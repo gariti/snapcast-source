@@ -40,6 +40,34 @@ class PairLinkTest {
         assertEquals("evil.example.com", d.link.host)
     }
 
+    @Test fun anotherDeskOffersAddAlongsideReplace() {
+        val d = PairLinks.decide(link("code=QRSTUVWXYZ234567&host=nixos-1.tail.ts.net"), Stored(norm, "framework.tail.ts.net"))
+        d as Decision.ConfirmReplace
+        assertTrue(d.canAdd)
+        assertEquals("framework.tail.ts.net", d.oldHost)
+    }
+
+    @Test fun thePairedDeskNeverOffersAdd() {
+        val d = PairLinks.decide(link("code=QRSTUVWXYZ234567&host=desk.tail.ts.net"), Stored(norm, "desk.tail.ts.net"))
+        d as Decision.ConfirmReplace
+        assertFalse(d.canAdd)
+    }
+
+    @Test fun theMusicDeskScannedAgainIsANoOp() {
+        val music = Stored("QRSTUVWXYZ234567", "nixos-1.tail.ts.net", listOf("192.168.0.163"))
+        val d = PairLinks.decide(link("code=QRSTUVWXYZ234567&host=nixos-1.tail.ts.net&lan=192.168.0.163"),
+            Stored(norm, "framework.tail.ts.net", music = music))
+        assertEquals(Decision.NoOp("nixos-1.tail.ts.net"), d)
+    }
+
+    @Test fun theMusicDeskWithANewCodeOffersAddAgain() {
+        val music = Stored("QRSTUVWXYZ234567", "nixos-1.tail.ts.net")
+        val d = PairLinks.decide(link("code=$code&host=nixos-1.tail.ts.net"),
+            Stored("ZZZZYYYYXXXXWWWW", "framework.tail.ts.net", music = music))
+        d as Decision.ConfirmReplace
+        assertTrue(d.canAdd)
+    }
+
     @Test fun sameHostNewCodeAsksToReplace() {
         val d = PairLinks.decide(link("code=QRSTUVWXYZ234567&host=desk.tail.ts.net"), Stored(norm, "desk.tail.ts.net"))
         assertTrue(d is Decision.ConfirmReplace)

@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MusicDesk.load(this)
 
         // The canvas runs under the status bar; the rail, the title strip and
         // the sheets each take the insets they need. targetSdk 35 forces this
@@ -261,7 +262,7 @@ class MainActivity : ComponentActivity() {
             return true
         }
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val stored = PairLinks.Stored(prefs.getString(KEY_PSK, "") ?: "", prefs.getString(KEY_HOST, "") ?: "", LinkHosts.lan(this))
+        val stored = PairLinks.Stored(prefs.getString(KEY_PSK, "") ?: "", prefs.getString(KEY_HOST, "") ?: "", LinkHosts.lan(this), MusicDesk.stored(this))
         when (val d = PairLinks.decide(intent.dataString, stored, AndroidDialler)) {
             is PairLinks.Decision.Refuse -> setPairStatus(refusal(d), StatusTone.Error)
             is PairLinks.Decision.NoOp -> setPairStatus(getString(R.string.qr_already_paired, d.host), StatusTone.Ok)
@@ -326,6 +327,8 @@ class MainActivity : ComponentActivity() {
          */
         fun applyPairLink(ctx: Context, app: AppState, link: PairLinks.Link) {
             val appCtx = ctx.applicationContext
+            // The music desk becoming THE desk: one link to it, not two.
+            if (MusicDesk.get(appCtx)?.host == link.host) MusicDesk.forget(appCtx)
             app.psk = link.code; app.onPskChange(link.code)
             app.host = link.host; app.onHostChange(link.host)
             // Keep the LAN addresses too, don't just verify and discard them: the
@@ -357,6 +360,32 @@ class MainActivity : ComponentActivity() {
                 }
                 // Bounce the beacon either way: it picks up the new host + code
                 // now, and the link to the old desktop ends as the ask said.
+                if (MediaSessionListener.isAccessGranted(appCtx)) {
+                    MediaSessionBeaconService.stop(appCtx)
+                    MediaSessionBeaconService.start(appCtx)
+                }
+            }
+        }
+
+        /**
+         * The person chose Add: keep the paired desk, and send the music to
+         * [link]'s desk as well (a second, media-only link; see [MusicDesk]).
+         * The code is proved on 4905 first, for the status line only: like a
+         * pairing, it is stored either way (the tunnel may just be down).
+         */
+        fun applyMusicDesk(ctx: Context, link: PairLinks.Link) {
+            val appCtx = ctx.applicationContext
+            MusicDesk.store(appCtx, link)
+            setPairStatus(appCtx.getString(R.string.qr_verifying), StatusTone.Info)
+            pairScope.launch {
+                val chosen = link.candidates.firstOrNull { PairingVerifier.verify(it, link.vrfyPort, link.code) }
+                if (chosen != null) {
+                    val via = if (chosen == link.tailnetHost) "Tailscale" else "LAN"
+                    setPairStatus(appCtx.getString(R.string.music_desk_added, Names.host(link.host), via), StatusTone.Ok)
+                } else {
+                    setPairStatus(appCtx.getString(R.string.qr_no_answer, Names.host(link.host)), StatusTone.Warn)
+                }
+                // Bounce the beacon: it opens the music desk's link now.
                 if (MediaSessionListener.isAccessGranted(appCtx)) {
                     MediaSessionBeaconService.stop(appCtx)
                     MediaSessionBeaconService.start(appCtx)

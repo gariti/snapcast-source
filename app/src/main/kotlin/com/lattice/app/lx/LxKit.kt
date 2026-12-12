@@ -266,11 +266,17 @@ fun LxMenu(shown: Boolean, title: String, items: List<MenuItem>, onDismiss: () -
 fun LxAsk(
     shown: Boolean, title: String, body: String, keep: String, confirm: String,
     onKeep: () -> Unit, onConfirm: () -> Unit, danger: Boolean = true,
+    /**
+     * A second, destructive answer, between Keep and the confirming button
+     * (the pair ask: Keep · Replace · Add). It is the one red on the ask, so
+     * [danger] must be false when it is given.
+     */
+    alt: String? = null, onAlt: () -> Unit = {},
 ) {
     val lx = LxTheme.current
     BackHandler(enabled = shown, onBack = onKeep)
     CountOverlay(shown)
-    LxOverlay(shown, onKeep, rim = if (danger) lx.roles.confirm else null) {
+    LxOverlay(shown, onKeep, rim = if (danger || alt != null) lx.roles.confirm else null) {
         Column(Modifier.fillMaxWidth().semantics { paneTitle = title }) {
             LxText(title, Type.heading, maxLines = 3)
             Spacer(Modifier.height(lx.u(0.4f)))
@@ -278,6 +284,7 @@ fun LxAsk(
             Spacer(Modifier.height(lx.u(1f)))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(lx.u(0.6f), Alignment.End)) {
                 LxButton(keep, onClick = onKeep)
+                if (alt != null) LxButton(alt, ButtonKind.Danger, onClick = onAlt)
                 if (danger) LxButton(confirm, ButtonKind.Danger, armed = true, onClick = onConfirm)
                 else LxButton(confirm, ButtonKind.Primary, onClick = onConfirm)
             }

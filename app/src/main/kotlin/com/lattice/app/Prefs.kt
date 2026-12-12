@@ -19,6 +19,10 @@ object Prefs {
     const val KEY_HOST = "host"
     const val KEY_LAN_HOSTS = "lan_hosts"
     const val KEY_PSK = "pairing_psk"
+    /** The music desk (MusicDesk): a second desk that gets only the phone's music. */
+    const val KEY_MUSIC_HOST = "music_host"
+    const val KEY_MUSIC_LAN = "music_lan_hosts"
+    const val KEY_MUSIC_PSK = "music_psk"
     const val KEY_SLOT = "slot_index"
     const val KEY_PARTY_MODE = "party_mode"
     /** Terminal text size as a multiple of the width fit (0.5..4); 1 = fit. */
