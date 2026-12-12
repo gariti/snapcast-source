@@ -542,7 +542,8 @@
     <string name="todo_this_week_sect">this week · %1$d</string>
     <string name="todo_more_week">%1$d more this week</string>
     <string name="todo_n_done_today_in">%1$d done today in %2$s</string>
-    <string name="todo_priority_chip">Priority %1$s</string>
+    <string name="todo_list_chip">List %1$s</string>
+    <string name="todo_no_list">no list</string>
     <string name="todo_door_caption">%1$d open</string>
     <string name="todo_door_caption_none">your list on home-services</string>
 </resources>

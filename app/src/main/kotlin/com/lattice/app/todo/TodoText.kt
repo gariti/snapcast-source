@@ -194,4 +194,27 @@ object TodoText {
     fun projectCounts(open: List<Todo>): List<Pair<String, Int>> =
         open.flatMap { it.projects.distinct() }.groupingBy { it }.eachCount().toList()
             .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+
+    /**
+     * The widget's sections: rows grouped by their first list, biggest list
+     * first (the page's chip order), rows keeping their order inside a
+     * section; todos in no list last, under a null name. A struck row stays
+     * in its section.
+     */
+    fun <R> sections(rows: List<R>, todo: (R) -> Todo): List<Pair<String?, List<R>>> {
+        val order = projectCounts(rows.map(todo).filter { !it.done }).map { it.first }
+        val groups = rows.groupBy { todo(it).projects.firstOrNull() }
+        val named = (order + groups.keys.filterNotNull().filter { it !in order }.sorted()).mapNotNull { p -> groups[p]?.let { p to it } }
+        return named + listOfNotNull(groups[null]?.let { null to it })
+    }
+
+    /** The list a draft is in: its first `+word`, or null. */
+    fun listIn(text: String): String? =
+        text.split(Regex("\\s+")).firstOrNull { it.length > 1 && it[0] == '+' }?.drop(1)
+
+    /** The draft moved into [list] (null = no list): every `+word` out, `+list` on the end. */
+    fun withList(text: String, list: String?): String {
+        val kept = text.split(Regex("\\s+")).filter { it.isNotEmpty() && !(it.length > 1 && it[0] == '+') }.joinToString(" ")
+        return if (list == null) kept else listOf(kept, "+$list").filter { it.isNotEmpty() }.joinToString(" ")
+    }
 }

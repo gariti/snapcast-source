@@ -90,7 +90,8 @@ object Todos {
 }
 
 /**
- * The home-screen widget (W1–W5): the open todos in the API's order, a
+ * The home-screen widget (W1–W5): the open todos grouped under their lists'
+ * names (biggest list first, no list last), the API's order inside each, a
  * circle that finishes one (and takes it back), `+` for the add sheet, a row
  * tap for the Todo page. Drawn from the store's cache, so offline it shows
  * the last copy and says once how many changes wait. Glance's own pieces in
@@ -189,20 +190,44 @@ class TodoWidget : GlanceAppWidget() {
                     Text(line1, style = TextStyle(color = ColorProvider(c.ink2), fontSize = 14.sp))
                     if (line2.isNotEmpty()) Text(line2, style = TextStyle(color = ColorProvider(c.ink3), fontSize = 12.sp))
                 }
+                tiny -> LazyColumn(GlanceModifier.fillMaxSize()) {
+                    items(rows.take(1), itemId = { it.todo.id.hashCode().toLong() }) { r -> TodoRow(ctx, r, today, c, twoLines) }
+                }
+                // Grouped by list (2026-12-12: "all todos are shown together"), biggest list first, no list last.
                 else -> LazyColumn(GlanceModifier.fillMaxSize()) {
-                    items(if (tiny) rows.take(1) else rows, itemId = { it.todo.id.hashCode().toLong() }) { r ->
-                        TodoRow(ctx, r, today, c, twoLines)
+                    val sections = TodoText.sections(rows) { it.todo }
+                    sections.forEach { (name, rs) ->
+                        item(itemId = ("h:" + (name ?: "")).hashCode().toLong()) {
+                            SectionHeader(ctx, name, rs.count { !it.done }, c)
+                        }
+                        items(rs, itemId = { it.todo.id.hashCode().toLong() }) { r -> TodoRow(ctx, r, today, c, twoLines, inList = name) }
                     }
                 }
             }
         }
     }
 
+    /** A list's name over its todos, the way the page's chips name it; spoken as "books, 10 open". */
     @Composable
-    private fun TodoRow(ctx: Context, r: Row, today: LocalDate, c: Ink, twoLines: Boolean) {
+    private fun SectionHeader(ctx: Context, name: String?, open: Int, c: Ink) {
+        val label = name ?: ctx.getString(R.string.todo_no_list)
+        Row(
+            GlanceModifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp, bottom = 2.dp)
+                .semantics { contentDescription = label + ", " + ctx.getString(R.string.todo_n_open, open) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = TextStyle(color = ColorProvider(c.accent), fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+            Spacer(GlanceModifier.width(6.dp))
+            Text(open.toString(), style = TextStyle(color = ColorProvider(c.ink3), fontSize = 12.sp), maxLines = 1)
+        }
+    }
+
+    @Composable
+    private fun TodoRow(ctx: Context, r: Row, today: LocalDate, c: Ink, twoLines: Boolean, inList: String? = null) {
         val t = r.todo
         val parts = TodoText.parts(t.text)
-        val cap = TodoText.caption(t, today)
+        // Under its list's header the caption doesn't say the list again.
+        val cap = TodoText.caption(if (inList != null) t.copy(projects = t.projects.filter { it != inList }) else t, today)
         val caption = when {
             r.waiting && r.done -> ctx.getString(R.string.todo_done_waiting)
             r.waiting -> listOf(cap.text, ctx.getString(R.string.todo_waiting)).filter { it.isNotEmpty() }.joinToString(" · ")

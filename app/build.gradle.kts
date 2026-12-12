@@ -12,8 +12,8 @@ android {
         applicationId = "com.lattice.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 31
-        versionName = "2.2.2"
+        versionCode = 32
+        versionName = "2.3.0"
         // The gesture tests are the only way to put TWO fingers on this app:
         // a stock Pixel refuses `sendevent` to /dev/input/* from adb, and
         // `adb shell input` has never spoken multi-touch.

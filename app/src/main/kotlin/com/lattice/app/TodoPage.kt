@@ -179,7 +179,6 @@ fun TodoPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
 
     // ── the field ───────────────────────────────────────────────────────────
     var text by rememberSaveable { mutableStateOf("") }
-    var priority by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val intoView = remember { BringIntoViewRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -194,12 +193,12 @@ fun TodoPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
         val typed = text.trim()
         if (typed.isEmpty()) return
         // Inside a filter what you add lands in that project (T4).
-        val full = if (f != null && typed.split(Regex("\\s+")).none { it == "+$f" }) "$typed +$f" else typed
-        val id = TodoStore.add(full, priority)
+        val full = if (f != null && TodoText.listIn(typed) == null) "$typed +$f" else typed
+        val id = TodoStore.add(full, "")
         view.announceForAccessibility(
             ctx.getString(R.string.todo_a11y_added, TodoText.spoken(TodoText.local("", TodoText.normalize(full, today), "", today), today)),
         )
-        text = ""; priority = ""
+        text = ""
         if (id != null) scope.launch {
             delay(50)
             list.animateScrollToItem(0)  // adds sit at the top until sent (W5)
@@ -227,7 +226,7 @@ fun TodoPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
         actions = actions, onTurn = onTurn,
         bottom = {
             dict.failure?.let { LxStatus(it, StatusTone.Error) }
-            if (text.isNotBlank()) TodoComposeChips(text, priority, today) { priority = it }
+            if (text.isNotBlank()) TodoComposeChips(text, today, projects.map { it.first }) { text = it }
             PromptField(
                 text, { text = it }, placeholder,
                 leading = { SmallIcon("add", placeholder) { field() } },
@@ -392,29 +391,32 @@ fun TodoCircle(done: Boolean, label: String, onClick: () -> Unit) {
 
 /**
  * Under a field with text in it (T2, W6): what the tokens mean ("in
- * health", "due Mon Dec 14"), then the A / B / C priority chips (tap the lit
- * one again to clear it).
+ * health", "due Mon Dec 14"), then a chip per list, by name: tap one to
+ * file the draft there, the lit one again to take it out (2026-12-12: the
+ * A / B / C priority chips read as nonsense, and no todo had a priority).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TodoComposeChips(text: String, priority: String, today: LocalDate, onPriority: (String) -> Unit) {
+fun TodoComposeChips(text: String, today: LocalDate, lists: List<String>, onText: (String) -> Unit) {
     val lx = LxTheme.current
+    val cur = TodoText.listIn(text)
     FlowRow(
         Modifier.fillMaxWidth().padding(bottom = lx.u(0.4f)),
         horizontalArrangement = Arrangement.spacedBy(lx.u(0.4f)),
         verticalArrangement = Arrangement.spacedBy(lx.u(0.3f)),
     ) {
-        TodoText.readback(text, today).forEach { w ->
+        // The list is drawn once, as its lit chip; the readback says the rest.
+        TodoText.readback(text, today).filter { cur == null || cur !in lists || it != "in $cur" }.forEach { w ->
             Box(Modifier.heightIn(min = lx.tap).padding(horizontal = lx.u(0.3f)), contentAlignment = Alignment.Center) {
                 LxText(w, Type.caption, lx.roles.accent, maxLines = 1)
             }
         }
         Spacer(Modifier.weight(1f))
-        listOf("A", "B", "C").forEach { p ->
+        lists.forEach { p ->
             LxChip(
-                p, on = priority == p,
-                state = stringResource(R.string.todo_priority_chip, p) + ", " + stringResource(if (priority == p) R.string.todo_on_word else R.string.todo_off_word),
-            ) { onPriority(if (priority == p) "" else p) }
+                p, on = cur == p,
+                state = stringResource(R.string.todo_list_chip, p) + ", " + stringResource(if (cur == p) R.string.todo_on_word else R.string.todo_off_word),
+            ) { onText(TodoText.withList(text, if (cur == p) null else p)) }
         }
     }
 }

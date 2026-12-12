@@ -127,4 +127,28 @@ class TodoTextTest {
         assertEquals("Tue", TodoText.doneCaption(Todo("5", done = true, completed = "2026-12-08"), fri))
         assertEquals("groceries", TodoText.doneCaption(Todo("1", done = true, completed = "2026-12-11", projects = listOf("groceries")), fri))
     }
+
+    @Test fun sectionsGoBiggestListFirstAndNoListLast() {
+        val rows = listOf(
+            Todo("1", text = "a", projects = listOf("travel")),
+            Todo("2", text = "b"),
+            Todo("3", text = "c", projects = listOf("books")),
+            Todo("4", text = "d", projects = listOf("books")),
+            Todo("5", text = "e", done = true, projects = listOf("travel")),
+        )
+        val s = TodoText.sections(rows) { it }
+        assertEquals(listOf("books", "travel", null), s.map { it.first })
+        assertEquals(listOf("3", "4"), s[0].second.map { it.id })
+        assertEquals(listOf("1", "5"), s[1].second.map { it.id })  // a struck row stays in its list
+        assertEquals(listOf("2"), s[2].second.map { it.id })
+    }
+
+    @Test fun aListChipMovesTheDraft() {
+        assertEquals("Milk +grocery-list", TodoText.withList("Milk", "grocery-list"))
+        assertEquals("Milk due:fri +books", TodoText.withList("Milk +travel due:fri", "books"))
+        assertEquals("Milk", TodoText.withList("Milk +travel", null))
+        assertEquals("+books", TodoText.withList("", "books"))
+        assertEquals("travel", TodoText.listIn("Pack +travel due:fri"))
+        assertNull(TodoText.listIn("Pack"))
+    }
 }

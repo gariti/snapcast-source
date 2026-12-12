@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +62,7 @@ import java.time.LocalDate
 /**
  * The widget's `+` (W6): a small sheet over the home screen, not the app.
  * One field with the caret in it and the keyboard up; tokens colour as you
- * type and read back underneath; A / B / C set the priority. Add (lower
+ * type and read back underneath; a chip per list files it there. Add (lower
  * right, only once there is text) or the keyboard's Enter adds; Cancel,
  * Back or the scrim closes and keeps the draft for the next `+`. Rises and
  * sinks in 150 ms, instantly under reduce motion.
@@ -78,7 +79,6 @@ class AddTodoActivity : ComponentActivity() {
 }
 
 private const val KEY_DRAFT = "todo_draft"
-private const val KEY_DRAFT_PRI = "todo_draft_priority"
 
 @Composable
 private fun AddSheet(onGone: () -> Unit) {
@@ -86,20 +86,21 @@ private fun AddSheet(onGone: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { Prefs.of(ctx) }
     var text by rememberSaveable { mutableStateOf(prefs.getString(KEY_DRAFT, "") ?: "") }
-    var priority by rememberSaveable { mutableStateOf(prefs.getString(KEY_DRAFT_PRI, "") ?: "") }
+    val st by TodoStore.state.collectAsState()
+    val lists = remember(st.open) { TodoText.projectCounts(st.open).map { it.first } }
     val today = LocalDate.now()
     val shown = remember { MutableTransitionState(false).apply { targetState = true } }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
     fun close(keepDraft: Boolean) {
-        prefs.edit().putString(KEY_DRAFT, if (keepDraft) text else "").putString(KEY_DRAFT_PRI, if (keepDraft) priority else "").apply()
+        prefs.edit().putString(KEY_DRAFT, if (keepDraft) text else "").apply()
         keyboard?.hide()
         shown.targetState = false
     }
     fun add() {
         if (text.isBlank()) return
-        TodoStore.add(text, priority)
+        TodoStore.add(text, "")
         close(keepDraft = false)
     }
     // Gone once the sink has finished.
@@ -140,7 +141,7 @@ private fun AddSheet(onGone: () -> Unit) {
                     onEnter = { add() },
                 )
                 Spacer(Modifier.height(lx.u(0.4f)))
-                TodoComposeChips(text, priority, today) { priority = it }
+                TodoComposeChips(text, today, lists) { text = it }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(lx.u(0.6f), Alignment.End)) {
                     LxButton(stringResource(R.string.cancel)) { close(keepDraft = true) }
                     if (text.isNotBlank()) LxButton(stringResource(R.string.todo_add), ButtonKind.Primary) { add() }
