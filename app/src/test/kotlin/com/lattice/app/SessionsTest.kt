@@ -183,6 +183,34 @@ class SessionsTest {
         assertTrue(sent.none { it["op"] == "attach" })
     }
 
+    @Test fun brokerDetachIsRetriedWithBackoff() {
+        connect()
+        attachOk(a)
+        ev(a, "detached", "why" to "broker")
+        assertEquals(listOf(a), st.attached())
+        assertEquals(1, st.retrying.value)
+        sent.clear()
+        st.retryDue(); assertTrue(sent.none { it["op"] == "attach" }) // 3 s not up yet
+        now += 3_000; st.retryDue()
+        assertEquals(1, sent.count { it["op"] == "attach" })
+        now += 1_000; st.retryDue() // next try is 6 s out
+        assertEquals(1, sent.count { it["op"] == "attach" })
+        reply(id(last("attach")), "seq" to 0L, "first" to 0L, "more" to false, "reset" to false)
+        assertTrue(st.transcript(a).value.attached)
+        assertEquals(0, st.retrying.value)
+        now += 60_000; st.retryDue()
+        assertEquals(1, sent.count { it["op"] == "attach" })
+    }
+
+    @Test fun brokerRetryGivesUp() {
+        connect()
+        attachOk(a)
+        ev(a, "detached", "why" to "broker")
+        repeat(Sessions.RETRY_MAX + 2) { now += 40_000; st.retryDue() }
+        assertEquals(Sessions.RETRY_MAX, sent.count { it["op"] == "attach" } - 1)
+        assertEquals(0, st.retrying.value)
+    }
+
     @Test fun agentAsksComeGoAndAreAnswered() {
         connect()
         attachOk(a)

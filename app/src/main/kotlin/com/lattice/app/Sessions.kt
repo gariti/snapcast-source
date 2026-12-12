@@ -26,6 +26,9 @@ class Sessions(
 ) {
     companion object {
         const val TIMEOUT_MS = 15_000L
+        const val RETRY_FIRST_MS = 3_000L
+        const val RETRY_CAP_MS = 30_000L
+        const val RETRY_MAX = 10
         private val GROUP = mapOf("needs-you" to 0, "writing" to 1, "starting" to 1, "ready" to 2)
     }
 
@@ -110,6 +113,13 @@ class Sessions(
     /** A seq that was replaced (same item id, new seq) → the seq its item lives under now. */
     private val alias = HashMap<Key, HashMap<Long, Long>>()
 
+    private class Retry(var at: Long, var tries: Int)
+    /** Sessions the relay detached because its broker went: re-attached by [retryDue]. */
+    private val retry = HashMap<Key, Retry>()
+    private val _retrying = MutableStateFlow(0)
+    /** How many sessions wait for a re-attach; call [retryDue] about once a second while it is above 0. */
+    val retrying: StateFlow<Int> = _retrying.asStateFlow()
+
     private val drafts = HashMap<Key, String>()
     private var lastPages: List<Key> = emptyList()
 
@@ -128,6 +138,7 @@ class Sessions(
         synchronized(this) {
             fails = failAllLocked()
             send = sender
+            retry.clear(); _retrying.value = 0 // onConnected re-attaches every wanted one
             nextId = 1L
             _connected.value = true
         }
@@ -166,6 +177,23 @@ class Sessions(
             late.map { (id, p) -> p.cb to Reply.local(id, Err.Time) }
         }
         fails.forEach { (cb, r) -> cb(r) }
+    }
+
+    /** Re-attach what the relay let go of for `broker`, 3 s, 6 s … 30 s apart, [RETRY_MAX] times. */
+    fun retryDue() {
+        val now = clock()
+        val go = synchronized(this) {
+            val due = retry.filter { it.value.at <= now }.keys.toList()
+            for (k in due) {
+                val r = retry[k]!!
+                if (k !in wanted || r.tries >= RETRY_MAX) { retry.remove(k); continue }
+                r.tries++
+                r.at = now + minOf(RETRY_CAP_MS, RETRY_FIRST_MS shl r.tries)
+            }
+            _retrying.value = retry.size
+            due.filter { it in retry }
+        }
+        go.forEach { sendAttach(it) }
     }
 
     /** Earliest deadline of a pending request, or null. */
@@ -238,7 +266,10 @@ class Sessions(
                 t.copy(items = if (keep == null) emptyList() else t.items.filter { it.first <= keep })
             }
             is Event.Detached -> {
-                wanted.remove(ev.key)
+                // The relay lost its broker (a restart) and could not win it back:
+                // stay wanted and try again, backing off (`retryDue`).
+                if (ev.why == "broker" && ev.key in wanted) retry[ev.key] = Retry(clock() + RETRY_FIRST_MS, 0) else wanted.remove(ev.key)
+                _retrying.value = retry.size
                 edit(ev.key) { it.copy(attached = false, loading = false, detachedWhy = ev.why) }
             }
             is Event.AskEv -> edit(ev.key) { t ->
@@ -323,7 +354,7 @@ class Sessions(
     }
 
     fun detach(k: Key, cb: (Reply) -> Unit = {}) {
-        val was = synchronized(this) { wanted.remove(k) }
+        val was = synchronized(this) { retry.remove(k); _retrying.value = retry.size; wanted.remove(k) }
         if (!was) return
         sendDetach(k, cb)
     }
@@ -340,6 +371,7 @@ class Sessions(
         call({ SessProtocol.attach(it, k, from) }) { r ->
             synchronized(this) {
                 if (r.ok && k in wanted) {
+                    retry.remove(k); _retrying.value = retry.size
                     val a = SessProtocol.parseAttach(r.raw)
                     edit(k) { t ->
                         val fresh = a.reset || from == null
@@ -354,7 +386,7 @@ class Sessions(
                     }
                 } else if (!r.ok) {
                     // A refused attach is not retried on reconnect; a dropped link keeps it wanted.
-                    if (r.err != Err.Link) wanted.remove(k)
+                    if (r.err != Err.Link && !(k in retry && (r.err == Err.Broker || r.err == Err.Time))) { wanted.remove(k); retry.remove(k); _retrying.value = retry.size }
                 }
             }
             cb(r)

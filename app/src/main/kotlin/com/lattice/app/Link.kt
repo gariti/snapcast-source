@@ -140,6 +140,12 @@ object Link {
                 }
             }
             launch {
+                // A session the relay let go of for `broker` is asked for again.
+                sessions.retrying.collectLatest { n ->
+                    while (n > 0) { delay(1000L); sessions.retryDue() }
+                }
+            }
+            launch {
                 sessions.pendingCount.collectLatest { n ->
                     while (n > 0) {
                         val next = sessions.nextDeadline() ?: break
