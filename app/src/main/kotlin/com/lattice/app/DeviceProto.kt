@@ -19,9 +19,12 @@ import java.security.spec.X509EncodedKeySpec
  *              phone checks proto ≥ 3, kid(hpub) == hk, and hsig over [hostPayload]
  *   3. phone → {t:"auth", sig:DER over [devicePayload]} (+ pub, code while a
  *              one-time code is pending: the first link after scanning)
- *   4. desk  → {t:"ready", kid} | {t:"bye", err:"auth"|"code"|"unknown-device"|"proto"}
+ *   4. desk  → {t:"ready", kid} | {t:"bye", err:"auth"|"code"|"unknown-device",
+ *              bsig: DER over [byePayload] by the desk's pinned key}
  *
- * After `ready` the link is proto 2 exactly (proto 3 is a superset).
+ * After `ready` the link is proto 2 exactly (proto 3 is a superset). Those
+ * frames carry NO MAC yet, so the desk offers proto 3 only over the tailnet
+ * (WireGuard) and refuses it on the LAN fallback with an unsigned `bye lan`.
  */
 object DeviceProto {
     const val PROTO = 3L
@@ -33,6 +36,27 @@ object DeviceProto {
 
     private val HOST_DOMAIN = "slink-host-v1".toByteArray(Charsets.US_ASCII) + 0.toByte()
     private val DEV_DOMAIN = "slink-dev-v1".toByteArray(Charsets.US_ASCII) + 0.toByte()
+    private val BYE_DOMAIN = "slink-bye-v1".toByteArray(Charsets.US_ASCII) + 0.toByte()
+
+    /** What the desk signs to refuse us: "slink-bye-v1" 0x00 ‖ client_nonce ‖ server_nonce ‖ ascii(err). */
+    fun byePayload(clientNonce: ByteArray, serverNonce: ByteArray, err: String): ByteArray {
+        require(clientNonce.size == NONCE_LEN && serverNonce.size == NONCE_LEN)
+        return BYE_DOMAIN + clientNonce + serverNonce + err.toByteArray(Charsets.US_ASCII)
+    }
+
+    /** A refusal is the desk's only with bsig by [hpub] (already checked against hk). Fails closed. */
+    fun verifyBye(hpub: ByteArray, bye: Map<String, Any?>, clientNonce: ByteArray, serverNonce: ByteArray): Boolean {
+        val err = bye["err"] as? String ?: return false
+        val bsig = bye["bsig"] as? ByteArray ?: return false
+        return runCatching {
+            val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(hpub))
+            Signature.getInstance("SHA256withECDSA").run {
+                initVerify(key)
+                update(byePayload(clientNonce, serverNonce, err))
+                verify(bsig)
+            }
+        }.getOrDefault(false)
+    }
 
     /** The name of a public key: hex(SHA-256(spki)[0..8]). */
     fun kidOf(spkiDer: ByteArray): String =
@@ -106,9 +130,11 @@ object DeviceProto {
     }
 
     /**
-     * The desk ended a proto-3 handshake with `bye` AFTER it proved the pinned
-     * host key on the same socket. Only this kind of refusal may change the
-     * stored pairing (drop the code, back off as forgotten).
+     * The desk refused this phone with a `bye` SIGNED by the pinned host key
+     * over this handshake's nonces. Only this kind of refusal may change the
+     * stored pairing (drop the code, back off as forgotten). An unsigned bye
+     * proves nothing: the frames after the host proof are not MACed, so a
+     * man in the middle can relay a genuine proof and then inject one.
      */
     class DeskRefused(val refusal: Refusal, msg: String) : Exception(msg)
 
@@ -120,14 +146,15 @@ object DeviceProto {
      * the desk at [host]. Pure apart from [dev], so the JVM tests drive it
      * against a fake desk.
      *
-     * Until the desk's hello has verified against the pinned `hk` on THIS
-     * socket, nothing it sends is trusted: a `bye` (or anything else) there is
-     * an ordinary connection failure with NO side effects — no
-     * [ControlChannelClient.DeviceCredential.onRefused], no dropped code, no
-     * forgotten-device backoff — and the caller moves on to its next address.
-     * Anyone who answers on 4906 (the plaintext LAN fallback included) could
-     * otherwise un-pair this phone with one unauthenticated frame (2026-12-15
-     * security review). A `bye` after the host proof is the desk's word.
+     * A `bye` is the desk's word only when it carries `bsig`, a signature by
+     * the pinned host key over [byePayload] with THIS handshake's nonces.
+     * Anything else — a bye in place of the hello, an unsigned or badly
+     * signed bye after it — is an ordinary connection failure with NO side
+     * effects: no [ControlChannelClient.DeviceCredential.onRefused], no
+     * dropped code, no forgotten-device backoff; the caller moves on to its
+     * next address. Otherwise anyone on the path (the plaintext LAN fallback
+     * included, even after relaying a genuine host proof) could un-pair this
+     * phone with one forged frame (2026-12-15 security review).
      */
     fun handshake(
         dev: ControlChannelClient.DeviceCredential,
@@ -150,6 +177,10 @@ object DeviceProto {
         send(auth(sig, code?.let { dev.publicKey() }, code))
         val ready = recv()
         if (ready["t"] == "bye") {
+            val hpub = deskHello["hpub"] as ByteArray  // checkHostHello verified it against hk
+            if (!verifyBye(hpub, ready, clientNonce, ok.serverNonce)) {
+                throw Exception("unsigned or forged bye (${ready["err"]}) — ignored, link failed")
+            }
             val r = Refusal.of(ready["err"])
             dev.onRefused(r, host)
             throw DeskRefused(r, "desk said bye (${ready["err"]})")

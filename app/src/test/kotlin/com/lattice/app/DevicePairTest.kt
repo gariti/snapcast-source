@@ -290,23 +290,54 @@ class DevicePairTest {
         }
     }
 
-    @Test fun aByeFromAnImposterAfterItsOwnHelloChangesNothing() {
+    @Test fun anImposterSigningItsOwnHelloAndByeChangesNothing() {
         // An imposter can sign its own hello, but not with the pinned key.
         val pinned = p256()
         val imposter = p256()
         val dev = FakeCred(kid(pinned.public.encoded))
         val r = run(dev, deskHello(imposter, signHost(imposter, DeviceProto.hostPayload(cn, sn))),
-            mapOf("t" to "bye", "err" to "unknown-device"))
+            signedBye(imposter, "unknown-device"))
         assertFalse(r.exceptionOrNull() is DeviceProto.DeskRefused)
         assertTrue(dev.refused.isEmpty())
         assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXYZ", dev.pendingCode())
     }
 
-    @Test fun aByeAfterTheHostProofIsTheDesksWord() {
+    private fun signedBye(kp: KeyPair, err: String, c: ByteArray = cn, s: ByteArray = sn): Map<String, Any?> =
+        mapOf("t" to "bye", "err" to err, "bsig" to signHost(kp, DeviceProto.byePayload(c, s, err)))
+
+    @Test fun byePayloadBytes() {
+        val want = "slink-bye-v1".toByteArray() + byteArrayOf(0) + cn + sn + "code".toByteArray()
+        assertArrayEquals(want, DeviceProto.byePayload(cn, sn, "code"))
+    }
+
+    @Test fun aRelayedProofThenAnInjectedByeChangesNothing() {
+        // A MITM relays the genuine desk's hello (a real host proof) and then
+        // answers the auth frame itself.
+        val desk = p256()
+        val mitm = p256()
+        val hello = deskHello(desk, signHost(desk, DeviceProto.hostPayload(cn, sn)))
+        val forged = listOf(
+            mapOf("t" to "bye", "err" to "unknown-device"),                       // unsigned
+            mapOf("t" to "bye", "err" to "code", "bsig" to byteArrayOf(1, 2, 3)),  // garbage
+            signedBye(mitm, "unknown-device"),                                       // signed, wrong key
+            signedBye(desk, "auth") + ("err" to "unknown-device"),                   // genuine sig, swapped err
+            signedBye(desk, "code", c = ByteArray(16) { 9 }),                        // genuine sig, another handshake
+        )
+        for (bye in forged) {
+            val dev = FakeCred(kid(desk.public.encoded))
+            val r = run(dev, hello, bye)
+            assertTrue(r.isFailure)
+            assertFalse("forged bye believed: $bye", r.exceptionOrNull() is DeviceProto.DeskRefused)
+            assertTrue(dev.refused.isEmpty())
+            assertEquals("the pairing code survives a forged bye", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", dev.pendingCode())
+        }
+    }
+
+    @Test fun aSignedByeAfterTheHostProofIsTheDesksWord() {
         val desk = p256()
         val dev = FakeCred(kid(desk.public.encoded))
         val hello = deskHello(desk, signHost(desk, DeviceProto.hostPayload(cn, sn)))
-        val r = run(dev, hello, mapOf("t" to "bye", "err" to "code"))
+        val r = run(dev, hello, signedBye(desk, "code"))
         assertTrue(r.exceptionOrNull() is DeviceProto.DeskRefused)
         assertEquals(listOf(DeviceProto.Refusal.Code), dev.refused)
         assertEquals(null, dev.pendingCode())
