@@ -2,7 +2,10 @@ package com.lattice.app
 
 /**
  * A `lattice://pair?v=1&code=…&host=<magicdns>&lan=<ip>[,<ip>]&vrfy=<port>`
- * link, parsed and judged WITHOUT touching anything.
+ * link (a PSK pairing), or a `lattice://pair?v=2&otc=<CODE>&hk=<HOSTKID>&host=…&lan=…`
+ * link (a device pairing: this phone's own key, the desk pinned by `hk`, the
+ * one-time code spent on the first link; see [DeviceProto]), parsed and judged
+ * WITHOUT touching anything.
  *
  * The link arrives through an exported, BROWSABLE intent filter: any app, or a
  * link on any web page, can fire it. So a link never changes the stored
@@ -15,7 +18,7 @@ object PairLinks {
 
     /** A link that passed validation: exactly what would be stored and dialled. */
     data class Link(
-        /** The normalized pairing code (what the HMAC is keyed on). */
+        /** The normalized pairing code (what the HMAC is keyed on). Empty for a v=2 link. */
         val code: String,
         /** The primary host: the tailnet name, or the first LAN address when there is none. */
         val host: String,
@@ -26,7 +29,14 @@ object PairLinks {
         val vrfyPort: Int,
         /** `lan` entries dropped because they are not in a private range: shown, never dialled. */
         val ignored: List<String> = emptyList(),
+        /** v=2: the normalized one-time code, sent once in the first link's auth frame. */
+        val otc: String = "",
+        /** v=2: the desk's pinned key id (16 lowercase hex). Non-empty iff this is a device pairing. */
+        val hk: String = "",
     ) {
+        /** A v=2 link: pair by this phone's device key, not by a shared code. */
+        val devicePaired: Boolean get() = hk.isNotEmpty()
+
         /** Every address the verifier tries, tailnet first. */
         val candidates: List<String> get() = (listOf(tailnetHost) + lan).filter { it.isNotEmpty() }.distinct()
     }
@@ -34,14 +44,19 @@ object PairLinks {
     /**
      * What is stored now. An empty [code] means not paired (the host may still
      * hold the default). [music] is the second desk this phone also sends its
-     * music to (see [MusicDesk]), or null.
+     * music to (see [MusicDesk]), or null. [hk] is set when the desk is
+     * device-paired instead ([DevicePairing]; then [code] is empty), with
+     * [otc] the one-time code still pending, if any.
      */
     data class Stored(
         val code: String, val host: String, val lan: List<String> = emptyList(),
         val music: Stored? = null,
-    )
+        val hk: String = "", val otc: String = "",
+    ) {
+        val paired: Boolean get() = PairingCrypto.normalize(code).isNotEmpty() || hk.isNotEmpty()
+    }
 
-    enum class Reason { NotPairLink, MissingCode, BadCode, NoHost, BadHost, BadPort }
+    enum class Reason { NotPairLink, MissingCode, BadCode, NoHost, BadHost, BadPort, BadHostKey }
 
     sealed interface Decision {
         /** The link is what is already stored: say so, change nothing. */
@@ -102,10 +117,24 @@ object PairLinks {
         val query = afterAuth.substringAfter('?', "").substringBefore('#')
         val params = query(query) ?: return Parsed.Bad(Reason.BadHost, "bad escape")
 
-        val rawCode = params["code"] ?: ""
-        if (rawCode.isEmpty()) return Parsed.Bad(Reason.MissingCode)
-        val code = PairingCrypto.normalize(rawCode)
-        if (code.length < CODE_LEN) return Parsed.Bad(Reason.BadCode)
+        // v=2 is a device pairing; anything else reads as v=1, as it always has.
+        val v2 = params["v"] == "2"
+        var code = ""
+        var otc = ""
+        var hk = ""
+        if (v2) {
+            val rawOtc = params["otc"] ?: ""
+            if (rawOtc.isEmpty()) return Parsed.Bad(Reason.MissingCode)
+            otc = PairingCrypto.normalize(rawOtc)
+            if (otc.length != DeviceProto.OTC_LEN) return Parsed.Bad(Reason.BadCode)
+            hk = (params["hk"] ?: "").lowercase()
+            if (!DeviceProto.validKid(hk)) return Parsed.Bad(Reason.BadHostKey, params["hk"] ?: "")
+        } else {
+            val rawCode = params["code"] ?: ""
+            if (rawCode.isEmpty()) return Parsed.Bad(Reason.MissingCode)
+            code = PairingCrypto.normalize(rawCode)
+            if (code.length < CODE_LEN) return Parsed.Bad(Reason.BadCode)
+        }
 
         val ts = params["host"] ?: ""
         if (ts.isNotEmpty() && !validHost(ts)) return Parsed.Bad(Reason.BadHost, ts)
@@ -131,7 +160,7 @@ object PairLinks {
         val vrfy = if (vrfyRaw == null) MainActivity.DEFAULT_VRFY_PORT
         else vrfyRaw.toIntOrNull()?.takeIf { it in 1..65535 } ?: return Parsed.Bad(Reason.BadPort, vrfyRaw)
 
-        return Parsed.Ok(Link(code, primary, ts, lan, vrfy, ignored))
+        return Parsed.Ok(Link(code, primary, ts, lan, vrfy, ignored, otc, hk))
     }
 
     /** The whole judgement: the link against what is stored. */
@@ -147,8 +176,16 @@ object PairLinks {
         val music = stored.music
         val sameAsMusic = music != null && music.host == link.host &&
             PairingCrypto.normalize(music.code) == link.code && music.lan.toSet() == link.lan.toSet()
+        if (!stored.paired) return Decision.ConfirmFirst(link)
+        if (link.devicePaired) {
+            // The same QR again while its code is still pending changes nothing.
+            // Any other v=2 link replaces the pairing (asked in red). It is never
+            // offered as the music desk: that link stays PSK-only.
+            val codeChangesV2 = stored.hk != link.hk || stored.otc != link.otc
+            return if (!codeChangesV2 && !lanChanges && stored.host == link.host) Decision.NoOp(link.host)
+            else Decision.ConfirmReplace(stored.host, link, codeChangesV2, lanChanges, canAdd = false)
+        }
         return when {
-            storedCode.isEmpty() -> Decision.ConfirmFirst(link)
             !codeChanges && !lanChanges && stored.host == link.host -> Decision.NoOp(link.host)
             sameAsMusic -> Decision.NoOp(link.host)
             else -> Decision.ConfirmReplace(stored.host, link, codeChanges, lanChanges, canAdd = stored.host != link.host)

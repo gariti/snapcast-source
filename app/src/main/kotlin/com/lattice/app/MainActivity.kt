@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
             onStopCapture = ::stopCapture,
         )
 
+        appState.deviceHk = DevicePairing.get(this)?.hk ?: ""
         state = appState
         com.lattice.app.todo.Todos.init(this)
         takeOpenRequest(intent)
@@ -262,7 +263,7 @@ class MainActivity : ComponentActivity() {
             return true
         }
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val stored = PairLinks.Stored(prefs.getString(KEY_PSK, "") ?: "", prefs.getString(KEY_HOST, "") ?: "", LinkHosts.lan(this), MusicDesk.stored(this))
+        val stored = stored(this, prefs.getString(KEY_PSK, "") ?: "", prefs.getString(KEY_HOST, "") ?: "")
         when (val d = PairLinks.decide(intent.dataString, stored, AndroidDialler)) {
             is PairLinks.Decision.Refuse -> setPairStatus(refusal(d), StatusTone.Error)
             is PairLinks.Decision.NoOp -> setPairStatus(getString(R.string.qr_already_paired, d.host), StatusTone.Ok)
@@ -279,6 +280,7 @@ class MainActivity : ComponentActivity() {
         PairLinks.Reason.NoHost -> getString(R.string.qr_refused_no_host)
         PairLinks.Reason.BadHost -> getString(R.string.qr_bad_host)
         PairLinks.Reason.BadPort -> getString(R.string.qr_bad_port)
+        PairLinks.Reason.BadHostKey -> getString(R.string.qr_bad_host_key)
         PairLinks.Reason.NotPairLink -> getString(R.string.qr_bad_link)
     }
 
@@ -327,8 +329,11 @@ class MainActivity : ComponentActivity() {
          */
         fun applyPairLink(ctx: Context, app: AppState, link: PairLinks.Link) {
             val appCtx = ctx.applicationContext
+            if (link.devicePaired) return applyDevicePairLink(appCtx, app, link)
             // The music desk becoming THE desk: one link to it, not two.
             if (MusicDesk.get(appCtx)?.host == link.host) MusicDesk.forget(appCtx)
+            // A shared code replaces a device pairing (and its key).
+            if (app.deviceHk.isNotEmpty() || DevicePairing.get(appCtx) != null) { DevicePairing.forget(appCtx); app.deviceHk = "" }
             app.psk = link.code; app.onPskChange(link.code)
             app.host = link.host; app.onHostChange(link.host)
             // Keep the LAN addresses too, don't just verify and discard them: the
@@ -365,6 +370,44 @@ class MainActivity : ComponentActivity() {
                     MediaSessionBeaconService.start(appCtx)
                 }
             }
+        }
+
+        /**
+         * The person said yes to a v=2 link: make (or reuse) this phone's key
+         * for that desk, store the device pairing with its one-time code, and
+         * bounce the beacon. No 4905 check: there is no shared code to prove;
+         * the 4906 handshake proves the pinned host key instead, and the link
+         * reports the outcome (paired, or why the desk refused).
+         * Nothing changes if the key cannot be made.
+         */
+        private fun applyDevicePairLink(appCtx: Context, app: AppState, link: PairLinks.Link) {
+            setPairStatus(appCtx.getString(R.string.qr_device_key), StatusTone.Info)
+            pairScope.launch {
+                val made = runCatching { DevicePairing.store(appCtx, link) }
+                if (made.isFailure) {
+                    android.util.Log.w("Pairing", "device key failed", made.exceptionOrNull())
+                    setPairStatus(appCtx.getString(R.string.qr_device_key_failed), StatusTone.Error)
+                    return@launch
+                }
+                withContext(Dispatchers.Main) {
+                    if (MusicDesk.get(appCtx)?.host == link.host) MusicDesk.forget(appCtx)
+                    app.psk = ""; app.onPskChange("")
+                    app.deviceHk = link.hk
+                    app.host = link.host; app.onHostChange(link.host)
+                    LinkHosts.storeLan(appCtx, link.lan)
+                }
+                setPairStatus(appCtx.getString(R.string.qr_device_checking, Names.host(link.host)), StatusTone.Info)
+                if (MediaSessionListener.isAccessGranted(appCtx)) {
+                    MediaSessionBeaconService.stop(appCtx)
+                    MediaSessionBeaconService.start(appCtx)
+                }
+            }
+        }
+
+        /** What is stored now, for [PairLinks.decide]: the PSK or the device pairing, and the music desk. */
+        fun stored(ctx: Context, psk: String, host: String): PairLinks.Stored {
+            val dev = DevicePairing.get(ctx)
+            return PairLinks.Stored(psk, host, LinkHosts.lan(ctx), MusicDesk.stored(ctx), dev?.hk ?: "", dev?.otc ?: "")
         }
 
         /**

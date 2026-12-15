@@ -84,7 +84,8 @@ class MediaSessionBeaconService : LifecycleService() {
         }
 
         // The one transport: the authenticated control channel. Fail-closed
-        // without a pairing code (the client refuses to run unauthenticated).
+        // without a pairing code or a device pairing (the client refuses to
+        // run unauthenticated).
         if (link == null) {
             Log.i(TAG, "flavor=${FlavorFeatures.flavor} push=${FlavorFeatures.pushBackend}")
             // Every known address, raced — the link must survive Tailscale
@@ -97,6 +98,9 @@ class MediaSessionBeaconService : LifecycleService() {
                 hosts = linkHosts,
                 port = ControlChannelClient.PORT_DEFAULT,
                 normalizedPsk = readPskPref(),
+                // A device-paired desk (v=2 link) signs with this phone's own
+                // key instead; the PSK is then empty and unused.
+                device = DevicePairing.credential(this),
             ).also {
                 it.start()
                 // The UI and the dictation / listen services talk to the

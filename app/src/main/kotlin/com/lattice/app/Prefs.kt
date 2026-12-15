@@ -23,6 +23,11 @@ object Prefs {
     const val KEY_MUSIC_HOST = "music_host"
     const val KEY_MUSIC_LAN = "music_lan_hosts"
     const val KEY_MUSIC_PSK = "music_psk"
+    /** The desk's device pairing (DevicePairing, a v=2 link): pinned host kid, our kid, keystore alias, pending one-time code. */
+    const val KEY_DEV_HK = "device_hk"
+    const val KEY_DEV_KID = "device_kid"
+    const val KEY_DEV_ALIAS = "device_alias"
+    const val KEY_DEV_OTC = "device_otc"
     const val KEY_SLOT = "slot_index"
     const val KEY_PARTY_MODE = "party_mode"
     /** Terminal text size as a multiple of the width fit (0.5..4); 1 = fit. */

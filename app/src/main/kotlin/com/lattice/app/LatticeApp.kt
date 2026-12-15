@@ -22,6 +22,10 @@ class AppState(
     var slotIndex by mutableStateOf(slotIndex)
     var partyMode by mutableStateOf(partyMode)
     var psk by mutableStateOf(psk)
+    /** The desk's pinned key id when it is device-paired ([DevicePairing], a v=2 link); "" otherwise. */
+    var deviceHk by mutableStateOf("")
+    /** Paired at all: by the shared code, or by this phone's device key. */
+    val paired: Boolean get() = psk.isNotBlank() || deviceHk.isNotBlank()
     /** Pinch zoom on the terminal, live while a pinch is in flight. */
     var termZoom by mutableStateOf(termZoom)
     /** The dial's touch band: height (dp), centre (% of the height), and the edge used last. */

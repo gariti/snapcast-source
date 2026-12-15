@@ -60,6 +60,8 @@ fun PairingState.connect(ctx: Context, app: AppState, scope: kotlinx.coroutines.
             for (c in candidates) if (PairingVerifier.verify(c.host, c.vrfyPort, code)) { paired = c.host; break }
         }
         if (paired != null) {
+            // The typed code is a PSK pairing: it replaces a device pairing.
+            DevicePairing.forget(ctx); app.deviceHk = ""
             app.host = paired; app.onHostChange(paired)
             // Found on this network and the code proved it is the desktop: a
             // LAN candidate worth racing on every reconnect.

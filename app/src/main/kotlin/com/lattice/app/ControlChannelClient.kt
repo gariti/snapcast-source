@@ -49,6 +49,10 @@ import javax.crypto.spec.SecretKeySpec
  *   3. we send    {t:"auth",  proof=HMAC(psk, "slink-cli"||their nonce)}
  *   4. they send  {t:"ready"}
  *
+ * A device-paired desk (a v=2 pair link) skips the PSK entirely: proto 3, the
+ * desk proves its pinned key, the phone signs with its own keystore key
+ * ([DeviceProto], [DeviceCredential]). After `ready` it is proto 2 exactly.
+ *
  * Presence on the desktop is derived from THIS connection being up — there is
  * no periodic beacon. Media / now-playing changes are pushed as events (send*
  * methods, deduped per connection); a dead desktop is noticed via send failure
@@ -68,8 +72,8 @@ import javax.crypto.spec.SecretKeySpec
  * the phone deep-dozes, probes go unanswered and the desktop correctly marks
  * the phone absent.
  *
- * Fail-closed: no PSK configured -> we never connect (the channel would be
- * unauthenticated). Callers fall back to the legacy UDP path in that case.
+ * Fail-closed: no PSK and no device pairing -> we never connect (the channel
+ * would be unauthenticated).
  */
 class ControlChannelClient(
     context: Context,
@@ -82,8 +86,32 @@ class ControlChannelClient(
      * [MusicDesk.CAPS], and acts on media commands alone.
      */
     private val mediaOnly: Boolean = false,
+    /**
+     * Set when the desk is device-paired ([DevicePairing]): the proto-3
+     * handshake replaces the PSK one, and [normalizedPsk] is ignored.
+     */
+    private val device: DeviceCredential? = null,
 ) {
-    private val myProto: Long = if (mediaOnly) 1L else PROTO_VERSION
+    /** This phone's key for a device-paired desk. Every call may touch the keystore (blocking). */
+    interface DeviceCredential {
+        /** The desk's pinned key id. */
+        val hk: String
+        /** This phone's device key id. */
+        val kid: String
+        /** The one-time code while it is still pending (first link after scanning), else null. */
+        fun pendingCode(): String?
+        fun publicKey(): ByteArray
+        fun sign(payload: ByteArray): ByteArray
+        /** The desk said ready on [host]; [usedCode] when this link spent the one-time code. */
+        fun onReady(host: String, usedCode: Boolean)
+        fun onRefused(refusal: DeviceProto.Refusal, host: String)
+    }
+
+    /** The desk ended a proto-3 handshake with `bye`. */
+    private class DeviceRefused(val refusal: DeviceProto.Refusal, msg: String) : Exception(msg)
+
+    private val deviceMode = device != null && !mediaOnly
+    private val myProto: Long = if (mediaOnly) 1L else if (deviceMode) DeviceProto.PROTO else PROTO_VERSION
     private val myCaps: List<String> = if (mediaOnly) MusicDesk.CAPS else CLIENT_CAPS
 
     // Application context: the reference is held for the life of the reconnect
@@ -276,8 +304,8 @@ class ControlChannelClient(
     // ---- connection loop --------------------------------------------------
 
     private suspend fun runLoop() {
-        if (normalizedPsk.isEmpty()) {
-            Log.w(TAG, "no pairing code set — control channel disabled (fail closed)")
+        if (normalizedPsk.isEmpty() && !deviceMode) {
+            Log.w(TAG, "no pairing code and no device pairing — control channel disabled (fail closed)")
             _state.value = LinkState.Disconnected
             return
         }
@@ -299,13 +327,25 @@ class ControlChannelClient(
                 // Anything that changed before this attempt is already baked into
                 // it; only a change from here on justifies cutting the wait short.
                 network.drainPending()
+                var forgotten = false
                 try {
                     runSession(connectFirstOf(candidates()))
+                } catch (e: DeviceRefused) {
+                    Log.w(TAG, "desk refused this phone: ${e.message}")
+                    forgotten = e.refusal == DeviceProto.Refusal.UnknownDevice
                 } catch (e: Exception) {
                     Log.i(TAG, "link down: ${e.message}")
                 } finally {
                     closeSocket()
                     _state.value = LinkState.Disconnected
+                }
+                if (forgotten) {
+                    // The desk no longer knows this phone's key: only a new
+                    // pairing code helps (scanning one restarts this client).
+                    // Ask again rarely, and not on every network change.
+                    delay(FORGOTTEN_BACKOFF_MS)
+                    backoffMs = MAX_BACKOFF_MS
+                    continue
                 }
                 // A connection that lived a while proves the path works — reset
                 // backoff so a blip reconnects fast. Repeated instant failures
@@ -382,6 +422,7 @@ class ControlChannelClient(
         }
 
         var winner: Session? = null
+        var refused: DeviceRefused? = null
         val failures = mutableListOf<String>()
         try {
             var pending = candidates.size
@@ -389,7 +430,10 @@ class ControlChannelClient(
                 pending--
                 results.receive()
                     .onSuccess { winner = it }
-                    .onFailure { failures += it.message ?: it.toString() }
+                    .onFailure {
+                        failures += it.message ?: it.toString()
+                        if (it is DeviceRefused && refused == null) refused = it
+                    }
             }
         } finally {
             // Also runs when the whole client is being torn down mid-race, in
@@ -405,7 +449,7 @@ class ControlChannelClient(
             opened.forEach { if (it !== kept) runCatching { it.close() } }
         }
 
-        winner ?: throw Exception("no address answered — ${failures.joinToString("; ")}")
+        winner ?: throw (refused ?: Exception("no address answered — ${failures.joinToString("; ")}"))
     }
 
     /**
@@ -436,6 +480,7 @@ class ControlChannelClient(
             //    legitimately idle for hours) --
             sock.soTimeout = HANDSHAKE_TIMEOUT_MS
             val myNonce = ByteArray(NONCE_LEN).also { SecureRandom().nextBytes(it) }
+            if (deviceMode) return deviceHandshake(candidate, sock, input, out, myNonce, device!!)
             writeFrameTo(out, mapOf(
                 "t" to "hello",
                 "proto" to myProto,
@@ -463,12 +508,53 @@ class ControlChannelClient(
             @Suppress("UNCHECKED_CAST")
             val caps = (hello["caps"] as? List<Any?>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
             return Session(candidate, sock, input, out, proto, caps)
+        } catch (e: DeviceRefused) {
+            runCatching { sock.close() }
+            throw DeviceRefused(e.refusal, "$candidate: ${e.message}")
         } catch (e: Exception) {
             runCatching { sock.close() }
             // Keep the address in the message: the failure that matters is
             // usually "which one of them died, and how".
             throw Exception("$candidate: ${e.message}")
         }
+    }
+
+    /**
+     * The proto-3 handshake ([DeviceProto]) on a connected socket: the desk
+     * proves the key [dev] pins BEFORE anything is signed or the one-time code
+     * leaves the phone; then the phone signs. Returns on `ready`.
+     */
+    private fun deviceHandshake(
+        candidate: String, sock: Socket, input: DataInputStream, out: DataOutputStream,
+        myNonce: ByteArray, dev: DeviceCredential,
+    ): Session {
+        writeFrameTo(out, DeviceProto.hello(deviceName(), BuildConfig.VERSION_NAME, myCaps, myNonce, dev.kid))
+        val hello = readFrame(input, MAX_FRAME_V1)
+        if (hello["t"] == "bye") refuse(hello, candidate, dev)
+        val ok = when (val c = DeviceProto.checkHostHello(hello, dev.hk, myNonce)) {
+            is DeviceProto.HostCheck.Refused -> throw Exception("${c.why} — refusing link")
+            is DeviceProto.HostCheck.Ok -> c
+        }
+        val code = dev.pendingCode()
+        val sig = dev.sign(DeviceProto.devicePayload(ok.serverNonce, myNonce, dev.hk))
+        writeFrameTo(out, DeviceProto.auth(sig, code?.let { dev.publicKey() }, code))
+        val ready = readFrame(input, MAX_FRAME_V1)
+        if (ready["t"] == "bye") refuse(ready, candidate, dev)
+        if (ready["t"] != "ready") throw Exception("auth rejected (${ready["t"]}/${ready["err"]})")
+        val kid = ready["kid"] as? String
+        if (kid != null && kid != dev.kid) throw Exception("desk named another device ($kid) — refusing link")
+        sock.soTimeout = 0
+        dev.onReady(candidate, usedCode = code != null)
+
+        @Suppress("UNCHECKED_CAST")
+        val caps = (hello["caps"] as? List<Any?>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
+        return Session(candidate, sock, input, out, ok.proto, caps)
+    }
+
+    private fun refuse(bye: Map<String, Any?>, candidate: String, dev: DeviceCredential): Nothing {
+        val r = DeviceProto.Refusal.of(bye["err"])
+        dev.onRefused(r, candidate)
+        throw DeviceRefused(r, "desk said bye (${bye["err"]})")
     }
 
     /** Install the winning session and pump it until EOF/error. */
@@ -636,6 +722,10 @@ class ControlChannelClient(
          * types the desktop's lattice-link bridge serves (desk/act/input/dict/
          * listen/term/sess/…). Effective proto is min(both), so an older desktop
          * keeps the 4 KiB cap and never sees them.
+         *
+         * A PSK-paired desk is still offered 2. A device-paired desk is offered
+         * [DeviceProto.PROTO] (3): the proto-3 handshake, then proto 2 exactly,
+         * so every `proto >= 2` gate holds for it unchanged.
          */
         const val PROTO_VERSION = 2L
         /** Cap before authentication and for the whole of a proto-1 link. */
@@ -655,6 +745,8 @@ class ControlChannelClient(
         private const val MAX_URL = 1024
         private const val INITIAL_BACKOFF_MS = 5_000L
         private const val MAX_BACKOFF_MS = 300_000L
+        /** After `unknown-device`: the desk forgot this phone; a new code is the fix, so ask rarely. */
+        private const val FORGOTTEN_BACKOFF_MS = 30 * 60_000L
         private const val STABLE_CONNECTION_MS = 60_000L
         private val DOMAIN_SRV = "slink-srv".toByteArray(Charsets.US_ASCII)
         private val DOMAIN_CLI = "slink-cli".toByteArray(Charsets.US_ASCII)

@@ -53,6 +53,13 @@
     <string name="qr_refused_no_host">Refused: that link names no desktop address. Nothing changed.</string>
     <string name="qr_bad_host">Refused: that link\'s address has spaces or characters an address cannot hold. Nothing changed.</string>
     <string name="qr_bad_port">Refused: that link\'s check port is not a port number. Nothing changed.</string>
+    <string name="qr_bad_host_key">Refused: that link\'s desktop key is not 16 hex characters. Nothing changed.</string>
+    <string name="qr_device_key">Scanned · making this phone\'s key…</string>
+    <string name="qr_device_key_failed">This phone could not make its key. Nothing changed.</string>
+    <string name="qr_device_checking">Checking with %1$s…</string>
+    <string name="device_code_refused">%1$s refused that pairing code: it was wrong, used or expired. Scan a new code on the desktop.</string>
+    <string name="device_unknown">This phone is no longer paired with %1$s — scan a new pairing code</string>
+    <string name="device_refused">%1$s refused this phone (%2$s)</string>
     <string name="qr_bad_link">Refused: that is not a pairing link. Nothing changed.</string>
     <string name="pair_ask_first">Pair with %1$s?</string>
     <string name="pair_ask_first_body">This phone will send its sound, notifications and agent-session control to %1$s. Pair only with a code you just scanned from your own desktop.</string>

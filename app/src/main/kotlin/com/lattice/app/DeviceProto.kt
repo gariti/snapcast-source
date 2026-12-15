@@ -1,0 +1,116 @@
+package com.lattice.app
+
+import java.security.KeyFactory
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+
+/**
+ * The proto-3 handshake on the 4906 link: a device-paired desk (a `v=2` pair
+ * link). Pure Kotlin (java.security only) so the JVM tests pin every byte.
+ *
+ * Instead of one machine-wide pairing code, each phone holds its OWN device
+ * key (P-256, AndroidKeyStore; [DeviceKey]) bound on the desktop to the person
+ * who minted the one-time code. The desktop is pinned by `hk`, the first 8
+ * bytes of SHA-256 over its public key (SPKI DER), carried in the QR.
+ *
+ *   1. phone → {t:"hello", proto:3, device, app, caps, nonce(16), kid:DEVKID}
+ *   2. desk  → {t:"hello", proto, caps, nonce(16), hpub:SPKI, hsig:DER}
+ *              phone checks proto ≥ 3, kid(hpub) == hk, and hsig over [hostPayload]
+ *   3. phone → {t:"auth", sig:DER over [devicePayload]} (+ pub, code while a
+ *              one-time code is pending: the first link after scanning)
+ *   4. desk  → {t:"ready", kid} | {t:"bye", err:"auth"|"code"|"unknown-device"|"proto"}
+ *
+ * After `ready` the link is proto 2 exactly (proto 3 is a superset).
+ */
+object DeviceProto {
+    const val PROTO = 3L
+    const val NONCE_LEN = 16
+    /** A kid (host or device): 16 lowercase hex = the first 8 bytes of SHA-256(SPKI DER). */
+    const val KID_LEN = 16
+    /** The one-time code: 26 base32 characters (128 bits). */
+    const val OTC_LEN = 26
+
+    private val HOST_DOMAIN = "slink-host-v1".toByteArray(Charsets.US_ASCII) + 0.toByte()
+    private val DEV_DOMAIN = "slink-dev-v1".toByteArray(Charsets.US_ASCII) + 0.toByte()
+
+    /** The name of a public key: hex(SHA-256(spki)[0..8]). */
+    fun kidOf(spkiDer: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(spkiDer).take(8).joinToString("") { "%02x".format(it) }
+
+    fun validKid(s: String): Boolean = s.length == KID_LEN && s.all { it in '0'..'9' || it in 'a'..'f' }
+
+    /** What the desk signs: "slink-host-v1" 0x00 ‖ client_nonce ‖ server_nonce. */
+    fun hostPayload(clientNonce: ByteArray, serverNonce: ByteArray): ByteArray {
+        require(clientNonce.size == NONCE_LEN && serverNonce.size == NONCE_LEN)
+        return HOST_DOMAIN + clientNonce + serverNonce
+    }
+
+    /** What the phone signs: "slink-dev-v1" 0x00 ‖ server_nonce ‖ client_nonce ‖ ascii(hk). */
+    fun devicePayload(serverNonce: ByteArray, clientNonce: ByteArray, hk: String): ByteArray {
+        require(clientNonce.size == NONCE_LEN && serverNonce.size == NONCE_LEN && validKid(hk))
+        return DEV_DOMAIN + serverNonce + clientNonce + hk.toByteArray(Charsets.US_ASCII)
+    }
+
+    /** The phone's hello: proto 3 and its device kid. */
+    fun hello(device: String, app: String, caps: List<String>, nonce: ByteArray, kid: String): Map<String, Any?> = mapOf(
+        "t" to "hello", "proto" to PROTO, "device" to device, "app" to app,
+        "caps" to caps, "nonce" to nonce, "kid" to kid,
+    )
+
+    /**
+     * The phone's auth frame. [pub] and [code] go together, and only on the
+     * first link after scanning (a one-time code still pending), and only
+     * after the host proof verified: the code is never in the hello.
+     */
+    fun auth(sig: ByteArray, pub: ByteArray? = null, code: String? = null): Map<String, Any?> =
+        if (pub != null && !code.isNullOrEmpty()) mapOf("t" to "auth", "sig" to sig, "pub" to pub, "code" to code)
+        else mapOf("t" to "auth", "sig" to sig)
+
+    sealed interface HostCheck {
+        /** The desk proved it holds the pinned key. */
+        data class Ok(val proto: Long, val serverNonce: ByteArray) : HostCheck
+        /** Never trust this host: [why] is for the log. */
+        data class Refused(val why: String) : HostCheck
+    }
+
+    /**
+     * The desk's hello against the pinned [hk] and our [clientNonce]. Anything
+     * but a proto-3 hello whose key hashes to [hk] and whose signature verifies
+     * is [HostCheck.Refused].
+     */
+    fun checkHostHello(hello: Map<String, Any?>, hk: String, clientNonce: ByteArray): HostCheck {
+        if (hello["t"] != "hello") return HostCheck.Refused("expected hello, got ${hello["t"]}")
+        val proto = hello["proto"] as? Long ?: 0L
+        if (proto < PROTO) return HostCheck.Refused("desk speaks proto $proto, device pairing needs $PROTO")
+        val serverNonce = hello["nonce"] as? ByteArray ?: return HostCheck.Refused("hello missing nonce")
+        if (serverNonce.size != NONCE_LEN) return HostCheck.Refused("bad nonce length ${serverNonce.size}")
+        val hpub = hello["hpub"] as? ByteArray ?: return HostCheck.Refused("hello missing hpub")
+        val hsig = hello["hsig"] as? ByteArray ?: return HostCheck.Refused("hello missing hsig")
+        if (!verifyHost(hpub, hsig, hk, clientNonce, serverNonce)) return HostCheck.Refused("desk failed host proof")
+        return HostCheck.Ok(minOf(proto, PROTO), serverNonce)
+    }
+
+    /** kid(hpub) == hk AND hsig is SHA256withECDSA by hpub over [hostPayload]. Fails closed. */
+    fun verifyHost(hpub: ByteArray, hsig: ByteArray, hk: String, clientNonce: ByteArray, serverNonce: ByteArray): Boolean {
+        if (!validKid(hk)) return false
+        if (!MessageDigest.isEqual(kidOf(hpub).toByteArray(), hk.toByteArray())) return false
+        return runCatching {
+            val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(hpub))
+            Signature.getInstance("SHA256withECDSA").run {
+                initVerify(key)
+                update(hostPayload(clientNonce, serverNonce))
+                verify(hsig)
+            }
+        }.getOrDefault(false)
+    }
+
+    /** How the desk ended a proto-3 handshake. */
+    enum class Refusal(val wire: String) {
+        Auth("auth"), Code("code"), UnknownDevice("unknown-device"), Proto("proto"), Other("");
+
+        companion object {
+            fun of(err: Any?): Refusal = entries.firstOrNull { it != Other && it.wire == err } ?: Other
+        }
+    }
+}

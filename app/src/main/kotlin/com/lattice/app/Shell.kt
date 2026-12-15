@@ -119,7 +119,7 @@ fun LatticeApp(app: AppState) {
         val now = System.currentTimeMillis()
         if (ready) linkedSince = now else lostSince = now
     }
-    val paired = app.psk.isNotBlank()
+    val paired = app.paired
     // A pair link's outcome (refused, already paired, checking…) is the pairing
     // card's status line: a paired app opens that card so the line is seen.
     val notice by PairGate.notice.collectAsState()
@@ -532,7 +532,7 @@ private fun PairAsk(app: AppState) {
             is PairLinks.Decision.ConfirmReplace -> dd.link
             else -> null
         } ?: return
-        val now = PairLinks.decide(l, PairLinks.Stored(app.psk, app.host, LinkHosts.lan(ctx), MusicDesk.stored(ctx)))
+        val now = PairLinks.decide(l, MainActivity.stored(ctx, app.psk, app.host))
         when {
             now is PairLinks.Decision.ConfirmReplace && drawn.decision !is PairLinks.Decision.ConfirmReplace ->
                 PairGate.restage(drawn.id, now)
@@ -592,7 +592,10 @@ private fun LinkLostCard(app: AppState, since: Long, modifier: Modifier = Modifi
                 footnote = stringResource(R.string.lost_footnote),
             )
             Spacer(Modifier.weight(1f))
-            LxStatus(time?.let { stringResource(R.string.last_answer, it) } ?: stringResource(R.string.not_answering), StatusTone.Warn)
+            // The desk refused this phone's device key: say why, not "trying".
+            val refusal by DevicePairing.refusal.collectAsState()
+            refusal?.let { LxStatus(it, StatusTone.Error) }
+                ?: LxStatus(time?.let { stringResource(R.string.last_answer, it) } ?: stringResource(R.string.not_answering), StatusTone.Warn)
         },
         bottom = {
             Spacer(Modifier.weight(1f))

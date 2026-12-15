@@ -256,7 +256,10 @@ fun PairingCard(app: AppState, linkedSince: Long) {
                         else listOf(Hint("◀", stringResource(R.string.hint_back)))
                     )
                     LxButton(stringResource(R.string.unpair), ButtonKind.Danger, armed = unpairArm.armed) {
-                        if (unpairArm.press()) { app.psk = ""; app.onPskChange("") }
+                        if (unpairArm.press()) {
+                            app.psk = ""; app.onPskChange("")
+                            DevicePairing.forget(ctx); app.deviceHk = ""
+                        }
                     }
                 }
             },
