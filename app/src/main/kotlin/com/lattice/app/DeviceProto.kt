@@ -138,8 +138,11 @@ object DeviceProto {
      */
     class DeskRefused(val refusal: Refusal, msg: String) : Exception(msg)
 
-    /** A handshake that completed: what the session needs. */
-    data class Linked(val proto: Long, val caps: Set<String>, val usedCode: Boolean)
+    /**
+     * A handshake that completed: what the session needs. [serverNonce] is the
+     * desk's hello nonce, the link nonce `authe`'s proof binds to ([EnrolProof]).
+     */
+    class Linked(val proto: Long, val caps: Set<String>, val usedCode: Boolean, val serverNonce: ByteArray)
 
     /**
      * The whole proto-3 handshake over [send] / [recv] (one frame each), for
@@ -191,7 +194,7 @@ object DeviceProto {
         dev.onReady(host, usedCode = code != null)
         @Suppress("UNCHECKED_CAST")
         val deskCaps = (deskHello["caps"] as? List<Any?>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
-        return Linked(ok.proto, deskCaps, code != null)
+        return Linked(ok.proto, deskCaps, code != null, ok.serverNonce)
     }
 
     /** How the desk ended a proto-3 handshake. */

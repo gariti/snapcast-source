@@ -374,6 +374,8 @@ class ControlChannelClient(
         val output: DataOutputStream,
         val proto: Long,
         val caps: Set<String>,
+        /** The desk's hello nonce on this connection; see [linkNonce]. */
+        val linkNonce: ByteArray,
     )
 
     /** Dial order: whatever worked last, then the configured addresses. */
@@ -504,7 +506,7 @@ class ControlChannelClient(
 
             @Suppress("UNCHECKED_CAST")
             val caps = (hello["caps"] as? List<Any?>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
-            return Session(candidate, sock, input, out, proto, caps)
+            return Session(candidate, sock, input, out, proto, caps, theirNonce)
         } catch (e: DeviceProto.DeskRefused) {
             runCatching { sock.close() }
             throw DeviceProto.DeskRefused(e.refusal, "$candidate: ${e.message}")
@@ -531,7 +533,7 @@ class ControlChannelClient(
             recv = { readFrame(input, MAX_FRAME_V1) },
         )
         sock.soTimeout = 0
-        return Session(candidate, sock, input, out, linked.proto, linked.caps)
+        return Session(candidate, sock, input, out, linked.proto, linked.caps, linked.serverNonce)
     }
 
     /** Install the winning session and pump it until EOF/error. */
@@ -539,6 +541,7 @@ class ControlChannelClient(
         writeMutex.withLock {
             socket = session.socket
             output = session.output
+            currentNonce = session.linkNonce
             lastMedia = null
             lastNp = null
             lastNpTiming = null
@@ -640,10 +643,39 @@ class ControlChannelClient(
     @Volatile
     private var socket: Socket? = null
 
+    /** Set with [output] under [writeMutex]; cleared with it in [closeSocket]. */
+    @Volatile
+    private var currentNonce: ByteArray? = null
+
+    /**
+     * The 16-byte `nonce` the desk sent in its `hello` on the CURRENT
+     * connection (PSK and proto-3 handshakes alike), or null while there is
+     * none. New every connection: `authe`'s proof of possession signs it
+     * ([EnrolProof]) and so is only good on this link.
+     */
+    val linkNonce: ByteArray? get() = currentNonce?.copyOf()
+
+    /**
+     * Send [msg] only if the link is still the one whose [linkNonce] was
+     * [nonce]: a frame bound to one connection must never go out on the next.
+     * Checked under the write lock, where the socket is swapped. [done] gets
+     * whether it was written (off the main thread).
+     */
+    fun postOnLink(nonce: ByteArray, msg: Map<String, Any?>, done: (Boolean) -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            val st = _state.value as? LinkState.Connected
+            val ok = st != null && st.proto >= 2 && writeMutex.withLock {
+                currentNonce?.contentEquals(nonce) == true && writeFrameLocked(msg)
+            }
+            done(ok)
+        }
+    }
+
     private fun closeSocket() {
         val s = socket
         socket = null
         output = null
+        currentNonce = null
         runCatching { s?.close() }
     }
 

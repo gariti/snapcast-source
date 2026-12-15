@@ -60,6 +60,8 @@ import com.lattice.app.lx.rememberArm
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.DateFormat
 import java.util.Date
+import androidx.fragment.app.FragmentActivity
+import android.content.ContextWrapper
 
 /**
  * Settings (the Desk page's "Settings" row): fingerprint approvals,
@@ -121,7 +123,13 @@ private fun SettingsRoot(app: AppState, desk: Link.Desk, onPage: (MorePage?) -> 
                             else -> stringResource(R.string.key_setup_meta)
                         },
                         icon = Icons.Filled.Fingerprint, chevron = linked && speaksAuth, enabled = linked && speaksAuth,
-                    ) { DesktopAuth.enrol(ctx) }
+                    ) {
+                        // The key's proof of possession takes a fingerprint, and
+                        // BiometricPrompt needs the hosting FragmentActivity.
+                        val act = generateSequence(ctx) { (it as? ContextWrapper)?.baseContext }
+                            .filterIsInstance<FragmentActivity>().firstOrNull()
+                        if (act != null) DesktopAuth.enrol(act)
+                    }
                 }
                 if (DesktopAuthKey.exists()) {
                     LxDivider()

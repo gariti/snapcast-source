@@ -2,6 +2,10 @@ package com.lattice.app
 
 import android.content.Context
 import android.util.Log
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,7 +25,7 @@ import java.nio.ByteBuffer
  *   desktop → phone  authq{id, host, user, kind, action, message, caller, nonce, exp}
  *   desktop → phone  authc{id}                       cancelled / expired
  *   phone   → desktop authr{id, ok, kid, sig}         sig = DER ECDSA over [payload]
- *   phone   → desktop authe{kid, pub, label, strongbox}
+ *   phone   → desktop authe{kid, pub, label, strongbox, pop}   pop: [EnrolProof]
  *   desktop → phone  auther{kid, status, reason}
  *
  * What gets signed — byte-for-byte what the desktop rebuilds:
@@ -218,10 +222,18 @@ object DesktopAuth {
      * Create (or re-create) the key and offer it to the desktop. The desktop
      * parks it as pending until `phone-auth enroll` is run there with a local
      * fingerprint; `auther{trusted}` then flips the state here.
+     *
+     * The offer proves possession: `pop` is the NEW key's signature over
+     * [EnrolProof.payload] with this connection's [ControlChannelClient.linkNonce],
+     * so one fingerprint here (the key signs nothing without one). It goes out
+     * only on the link whose nonce it signed; if the link changed meanwhile,
+     * nothing is sent and the user enrols again.
      */
-    fun enrol(context: Context) {
+    fun enrol(activity: FragmentActivity) {
+        val context = activity.applicationContext
         val client = ControlChannelClient.current.value
-        if (client == null || !(client.state.value is ControlChannelClient.LinkState.Connected)) {
+        val nonce = client?.linkNonce
+        if (client == null || client.state.value !is ControlChannelClient.LinkState.Connected || nonce == null) {
             _lastError.value = "not linked to the desktop"
             return
         }
@@ -232,18 +244,72 @@ object DesktopAuth {
             _lastError.value = "cannot create key: ${e.message}"
             return
         }
+        val signer = try {
+            DesktopAuthKey.signer()
+        } catch (e: Exception) {
+            Log.e(TAG, "new key will not sign", e)
+            abandon(context, "cannot use the new key: ${e.message}")
+            return
+        }
+        val payload = EnrolProof.payload(nonce, created.kid)
         _lastError.value = null
-        saveState(context, Enrol.PENDING)
-        client.post(
-            mapOf(
-                "t" to "authe",
-                "kid" to created.kid,
-                "pub" to created.spkiDer,
-                "label" to "${android.os.Build.MODEL} · ${android.os.Build.VERSION.RELEASE}",
-                "strongbox" to created.strongBox,
-            )
+        val prompt = BiometricPrompt(
+            activity,
+            ContextCompat.getMainExecutor(activity),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    val pop = try {
+                        val sig = result.cryptoObject?.signature ?: throw IllegalStateException("no crypto object")
+                        sig.update(payload)
+                        sig.sign()
+                    } catch (e: Exception) {
+                        Log.e(TAG, "enrol proof failed", e)
+                        abandon(context, "could not sign: ${e.message}")
+                        return
+                    }
+                    val msg = mapOf(
+                        "t" to "authe",
+                        "kid" to created.kid,
+                        "pub" to created.spkiDer,
+                        "label" to "${android.os.Build.MODEL} · ${android.os.Build.VERSION.RELEASE}",
+                        "strongbox" to created.strongBox,
+                        "pop" to pop,
+                    )
+                    client.postOnLink(nonce, msg) { sent ->
+                        if (sent) {
+                            saveState(context, Enrol.PENDING)
+                            Log.i(TAG, "enrol offered: kid=${created.kid} strongbox=${created.strongBox}")
+                        } else {
+                            abandon(context, "the link to the desktop dropped; set up the key again")
+                        }
+                    }
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    // Backing out is not an error worth a red line; anything
+                    // else says what happened. Either way the unsent key goes.
+                    val userBackedOut = errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                        errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.ERROR_CANCELED
+                    abandon(context, if (userBackedOut) null else errString.toString())
+                }
+            },
         )
-        Log.i(TAG, "enrol offered: kid=${created.kid} strongbox=${created.strongBox}")
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(activity.getString(R.string.key_setup))
+            .setSubtitle(activity.getString(R.string.key_setup_meta))
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .setNegativeButtonText(activity.getString(R.string.cancel))
+            .setConfirmationRequired(false)
+            .build()
+        prompt.authenticate(info, BiometricPrompt.CryptoObject(signer))
+    }
+
+    /** An enrol that never reached the desktop: drop the unoffered key. */
+    private fun abandon(context: Context, error: String?) {
+        DesktopAuthKey.delete()
+        saveState(context, Enrol.NONE)
+        _lastError.value = error
     }
 
     /** Forget the key here. The desktop's copy goes with `phone-auth revoke <kid>`. */

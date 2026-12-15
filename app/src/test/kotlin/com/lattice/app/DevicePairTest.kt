@@ -350,6 +350,8 @@ class DevicePairTest {
         val linked = run(dev, hello, mapOf("t" to "ready", "kid" to dev.kid)).getOrThrow()
         assertEquals(3L, linked.proto)
         assertTrue(linked.usedCode)
+        // The desk's hello nonce is the link nonce `authe`'s proof signs.
+        assertArrayEquals(sn, linked.serverNonce)
         assertEquals("desk", dev.readyOn)
         assertEquals(null, dev.pendingCode())
     }

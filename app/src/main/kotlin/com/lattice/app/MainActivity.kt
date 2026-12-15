@@ -5,13 +5,13 @@ import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,7 +46,9 @@ fun portToSlot(port: Int): Int? {
     return if (idx >= 0) idx + 1 else null
 }
 
-class MainActivity : ComponentActivity() {
+// A FragmentActivity (a ComponentActivity) because BiometricPrompt needs one:
+// enrolling the desktop-auth key signs its proof of possession in place.
+class MainActivity : FragmentActivity() {
 
     private var pendingHost: String = ""
     private var pendingPort: Int = SLOT_PORTS[0]
