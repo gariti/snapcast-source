@@ -246,4 +246,80 @@ class DevicePairTest {
         assertEquals(DeviceProto.Refusal.Other, DeviceProto.Refusal.of(""))
         assertEquals(DeviceProto.Refusal.Other, DeviceProto.Refusal.of(null))
     }
+
+    // ---- the handshake against a fake desk -----------------------------------
+
+    /** A paired phone's credential, recording what the handshake did to it. */
+    private class FakeCred(override val hk: String, var code: String? = "ABCDEFGHIJKLMNOPQRSTUVWXYZ") :
+        ControlChannelClient.DeviceCredential {
+        val key = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        override val kid: String = DeviceProto.kidOf(key.public.encoded)
+        val refused = mutableListOf<DeviceProto.Refusal>()
+        var readyOn: String? = null
+        override fun pendingCode(): String? = code
+        override fun publicKey(): ByteArray = key.public.encoded
+        override fun sign(payload: ByteArray): ByteArray =
+            Signature.getInstance("SHA256withECDSA").run { initSign(key.private); update(payload); sign() }
+        override fun onReady(host: String, usedCode: Boolean) { readyOn = host; if (usedCode) code = null }
+        override fun onRefused(refusal: DeviceProto.Refusal, host: String) {
+            refused += refusal
+            // What the real one does: a refused code is dropped.
+            if (refusal == DeviceProto.Refusal.Code) code = null
+        }
+    }
+
+    /** Run the phone's handshake against a desk that answers with [frames], in order. */
+    private fun run(dev: FakeCred, vararg frames: Map<String, Any?>): Result<DeviceProto.Linked> {
+        val replies = ArrayDeque(frames.toList())
+        val sent = mutableListOf<Map<String, Any?>>()
+        return runCatching {
+            DeviceProto.handshake(dev, "desk", cn, "Pixel", "2.5.0", listOf("media"),
+                send = { sent += it }, recv = { replies.removeFirstOrNull() ?: throw java.io.EOFException("closed") })
+        }.also { r -> if (r.isSuccess) assertTrue(sent.any { it["t"] == "auth" }) }
+    }
+
+    @Test fun aByeBeforeTheHostProofChangesNothing() {
+        val desk = p256()
+        for (err in listOf("unknown-device", "code", "auth", "proto")) {
+            val dev = FakeCred(kid(desk.public.encoded))
+            val r = run(dev, mapOf("t" to "bye", "err" to err))
+            assertTrue("pre-auth bye ($err) is a failure", r.isFailure)
+            assertFalse("pre-auth bye ($err) is not the desk's word", r.exceptionOrNull() is DeviceProto.DeskRefused)
+            assertTrue("no onRefused for an unproven bye ($err)", dev.refused.isEmpty())
+            assertEquals("the pairing code survives a pre-auth bye ($err)", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", dev.pendingCode())
+        }
+    }
+
+    @Test fun aByeFromAnImposterAfterItsOwnHelloChangesNothing() {
+        // An imposter can sign its own hello, but not with the pinned key.
+        val pinned = p256()
+        val imposter = p256()
+        val dev = FakeCred(kid(pinned.public.encoded))
+        val r = run(dev, deskHello(imposter, signHost(imposter, DeviceProto.hostPayload(cn, sn))),
+            mapOf("t" to "bye", "err" to "unknown-device"))
+        assertFalse(r.exceptionOrNull() is DeviceProto.DeskRefused)
+        assertTrue(dev.refused.isEmpty())
+        assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXYZ", dev.pendingCode())
+    }
+
+    @Test fun aByeAfterTheHostProofIsTheDesksWord() {
+        val desk = p256()
+        val dev = FakeCred(kid(desk.public.encoded))
+        val hello = deskHello(desk, signHost(desk, DeviceProto.hostPayload(cn, sn)))
+        val r = run(dev, hello, mapOf("t" to "bye", "err" to "code"))
+        assertTrue(r.exceptionOrNull() is DeviceProto.DeskRefused)
+        assertEquals(listOf(DeviceProto.Refusal.Code), dev.refused)
+        assertEquals(null, dev.pendingCode())
+    }
+
+    @Test fun aGenuineDeskLinksAndSpendsTheCode() {
+        val desk = p256()
+        val dev = FakeCred(kid(desk.public.encoded))
+        val hello = deskHello(desk, signHost(desk, DeviceProto.hostPayload(cn, sn)))
+        val linked = run(dev, hello, mapOf("t" to "ready", "kid" to dev.kid)).getOrThrow()
+        assertEquals(3L, linked.proto)
+        assertTrue(linked.usedCode)
+        assertEquals("desk", dev.readyOn)
+        assertEquals(null, dev.pendingCode())
+    }
 }

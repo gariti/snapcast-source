@@ -105,6 +105,64 @@ object DeviceProto {
         }.getOrDefault(false)
     }
 
+    /**
+     * The desk ended a proto-3 handshake with `bye` AFTER it proved the pinned
+     * host key on the same socket. Only this kind of refusal may change the
+     * stored pairing (drop the code, back off as forgotten).
+     */
+    class DeskRefused(val refusal: Refusal, msg: String) : Exception(msg)
+
+    /** A handshake that completed: what the session needs. */
+    data class Linked(val proto: Long, val caps: Set<String>, val usedCode: Boolean)
+
+    /**
+     * The whole proto-3 handshake over [send] / [recv] (one frame each), for
+     * the desk at [host]. Pure apart from [dev], so the JVM tests drive it
+     * against a fake desk.
+     *
+     * Until the desk's hello has verified against the pinned `hk` on THIS
+     * socket, nothing it sends is trusted: a `bye` (or anything else) there is
+     * an ordinary connection failure with NO side effects — no
+     * [ControlChannelClient.DeviceCredential.onRefused], no dropped code, no
+     * forgotten-device backoff — and the caller moves on to its next address.
+     * Anyone who answers on 4906 (the plaintext LAN fallback included) could
+     * otherwise un-pair this phone with one unauthenticated frame (2026-12-15
+     * security review). A `bye` after the host proof is the desk's word.
+     */
+    fun handshake(
+        dev: ControlChannelClient.DeviceCredential,
+        host: String,
+        clientNonce: ByteArray,
+        device: String,
+        app: String,
+        caps: List<String>,
+        send: (Map<String, Any?>) -> Unit,
+        recv: () -> Map<String, Any?>,
+    ): Linked {
+        send(hello(device, app, caps, clientNonce, dev.kid))
+        val deskHello = recv()
+        val ok = when (val c = checkHostHello(deskHello, dev.hk, clientNonce)) {
+            is HostCheck.Refused -> throw Exception("${c.why} — refusing link")
+            is HostCheck.Ok -> c
+        }
+        val code = dev.pendingCode()
+        val sig = dev.sign(devicePayload(ok.serverNonce, clientNonce, dev.hk))
+        send(auth(sig, code?.let { dev.publicKey() }, code))
+        val ready = recv()
+        if (ready["t"] == "bye") {
+            val r = Refusal.of(ready["err"])
+            dev.onRefused(r, host)
+            throw DeskRefused(r, "desk said bye (${ready["err"]})")
+        }
+        if (ready["t"] != "ready") throw Exception("auth rejected (${ready["t"]}/${ready["err"]})")
+        val kid = ready["kid"] as? String
+        if (kid != null && kid != dev.kid) throw Exception("desk named another device ($kid) — refusing link")
+        dev.onReady(host, usedCode = code != null)
+        @Suppress("UNCHECKED_CAST")
+        val deskCaps = (deskHello["caps"] as? List<Any?>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
+        return Linked(ok.proto, deskCaps, code != null)
+    }
+
     /** How the desk ended a proto-3 handshake. */
     enum class Refusal(val wire: String) {
         Auth("auth"), Code("code"), UnknownDevice("unknown-device"), Proto("proto"), Other("");

@@ -107,9 +107,6 @@ class ControlChannelClient(
         fun onRefused(refusal: DeviceProto.Refusal, host: String)
     }
 
-    /** The desk ended a proto-3 handshake with `bye`. */
-    private class DeviceRefused(val refusal: DeviceProto.Refusal, msg: String) : Exception(msg)
-
     private val deviceMode = device != null && !mediaOnly
     private val myProto: Long = if (mediaOnly) 1L else if (deviceMode) DeviceProto.PROTO else PROTO_VERSION
     private val myCaps: List<String> = if (mediaOnly) MusicDesk.CAPS else CLIENT_CAPS
@@ -330,7 +327,7 @@ class ControlChannelClient(
                 var forgotten = false
                 try {
                     runSession(connectFirstOf(candidates()))
-                } catch (e: DeviceRefused) {
+                } catch (e: DeviceProto.DeskRefused) {
                     Log.w(TAG, "desk refused this phone: ${e.message}")
                     forgotten = e.refusal == DeviceProto.Refusal.UnknownDevice
                 } catch (e: Exception) {
@@ -422,7 +419,7 @@ class ControlChannelClient(
         }
 
         var winner: Session? = null
-        var refused: DeviceRefused? = null
+        var refused: DeviceProto.DeskRefused? = null
         val failures = mutableListOf<String>()
         try {
             var pending = candidates.size
@@ -432,7 +429,7 @@ class ControlChannelClient(
                     .onSuccess { winner = it }
                     .onFailure {
                         failures += it.message ?: it.toString()
-                        if (it is DeviceRefused && refused == null) refused = it
+                        if (it is DeviceProto.DeskRefused && refused == null) refused = it
                     }
             }
         } finally {
@@ -508,9 +505,9 @@ class ControlChannelClient(
             @Suppress("UNCHECKED_CAST")
             val caps = (hello["caps"] as? List<Any?>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
             return Session(candidate, sock, input, out, proto, caps)
-        } catch (e: DeviceRefused) {
+        } catch (e: DeviceProto.DeskRefused) {
             runCatching { sock.close() }
-            throw DeviceRefused(e.refusal, "$candidate: ${e.message}")
+            throw DeviceProto.DeskRefused(e.refusal, "$candidate: ${e.message}")
         } catch (e: Exception) {
             runCatching { sock.close() }
             // Keep the address in the message: the failure that matters is
@@ -520,41 +517,21 @@ class ControlChannelClient(
     }
 
     /**
-     * The proto-3 handshake ([DeviceProto]) on a connected socket: the desk
-     * proves the key [dev] pins BEFORE anything is signed or the one-time code
-     * leaves the phone; then the phone signs. Returns on `ready`.
+     * The proto-3 handshake ([DeviceProto.handshake]) on a connected socket:
+     * the desk proves the key [dev] pins BEFORE anything is signed, the
+     * one-time code leaves the phone, or any `bye` is believed. Returns on `ready`.
      */
     private fun deviceHandshake(
         candidate: String, sock: Socket, input: DataInputStream, out: DataOutputStream,
         myNonce: ByteArray, dev: DeviceCredential,
     ): Session {
-        writeFrameTo(out, DeviceProto.hello(deviceName(), BuildConfig.VERSION_NAME, myCaps, myNonce, dev.kid))
-        val hello = readFrame(input, MAX_FRAME_V1)
-        if (hello["t"] == "bye") refuse(hello, candidate, dev)
-        val ok = when (val c = DeviceProto.checkHostHello(hello, dev.hk, myNonce)) {
-            is DeviceProto.HostCheck.Refused -> throw Exception("${c.why} — refusing link")
-            is DeviceProto.HostCheck.Ok -> c
-        }
-        val code = dev.pendingCode()
-        val sig = dev.sign(DeviceProto.devicePayload(ok.serverNonce, myNonce, dev.hk))
-        writeFrameTo(out, DeviceProto.auth(sig, code?.let { dev.publicKey() }, code))
-        val ready = readFrame(input, MAX_FRAME_V1)
-        if (ready["t"] == "bye") refuse(ready, candidate, dev)
-        if (ready["t"] != "ready") throw Exception("auth rejected (${ready["t"]}/${ready["err"]})")
-        val kid = ready["kid"] as? String
-        if (kid != null && kid != dev.kid) throw Exception("desk named another device ($kid) — refusing link")
+        val linked = DeviceProto.handshake(
+            dev, candidate, myNonce, deviceName(), BuildConfig.VERSION_NAME, myCaps,
+            send = { writeFrameTo(out, it) },
+            recv = { readFrame(input, MAX_FRAME_V1) },
+        )
         sock.soTimeout = 0
-        dev.onReady(candidate, usedCode = code != null)
-
-        @Suppress("UNCHECKED_CAST")
-        val caps = (hello["caps"] as? List<Any?>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
-        return Session(candidate, sock, input, out, ok.proto, caps)
-    }
-
-    private fun refuse(bye: Map<String, Any?>, candidate: String, dev: DeviceCredential): Nothing {
-        val r = DeviceProto.Refusal.of(bye["err"])
-        dev.onRefused(r, candidate)
-        throw DeviceRefused(r, "desk said bye (${bye["err"]})")
+        return Session(candidate, sock, input, out, linked.proto, linked.caps)
     }
 
     /** Install the winning session and pump it until EOF/error. */
