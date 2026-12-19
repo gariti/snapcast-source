@@ -209,8 +209,8 @@ object SessionLogic {
     /**
      * The sessions as the Agents drawer lists them: Needs you (only when
      * something asks), Open (a column is up on the desk; always there, it
-     * answers "what have I got open"), Not open (running, no column), Stopped
-     * (no process; a message starts it again), then Recent (ended, newest
+     * answers "what have I got open"), Not open (running, no column; most recently
+     * active first), Stopped (no process; a message starts it again; the same), then Recent (ended, newest
      * first, folded past [RECENT_SHOWN] unless [olderOpen]). Every broker's
      * sessions go into the same lists; one that does not answer is a line at
      * the end. A session asking something is under Needs you AND its own list,
@@ -230,7 +230,10 @@ object SessionLogic {
         if (needs.isNotEmpty()) add(Sect.Needs, needs)
         val by = all.groupBy { sectOf(it.first) }
         val open = by[Sect.Open].orEmpty().sortedWith(live)
-        val shut = by[Sect.NotOpen].orEmpty().sortedWith(live)
+        // Not open is most recently active first, as the drawer's (lmod-agent-menu 0.2.5) and
+        // every harness's session list: a writing session is not put above a ready one that
+        // was busier lately (the user, 2026-12-18: "not organized by newest to oldest").
+        val shut = by[Sect.NotOpen].orEmpty().sortedWith(newest)
         val stopped = by[Sect.Stopped].orEmpty().sortedWith(newest)
         add(Sect.Open, open)
         if (open.isEmpty()) out.add(ListRow.Empty(Sect.Open, nothingRunning = shut.isEmpty() && stopped.isEmpty()))

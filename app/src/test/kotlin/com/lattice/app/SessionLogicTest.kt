@@ -176,7 +176,8 @@ class SessionLogicTest {
         assertEquals(listOf(
             "#Needs:2", "[]need", "asker",
             "#Open:3", "[]need", "[]card@v3", "[]ready1",
-            "#NotOpen:3", "write", "asker", "a@v3",
+            // Most recently active first: asker (60) above write (10), writing or not.
+            "#NotOpen:3", "asker", "write", "a@v3",
             "#Stopped:2", "~z3", "~z1",
             "#Recent:-1", "~e1", "~e2", "~e3", "+2",
             "!home-services",
