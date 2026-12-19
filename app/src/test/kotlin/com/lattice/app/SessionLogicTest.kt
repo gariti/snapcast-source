@@ -196,6 +196,19 @@ class SessionLogicTest {
         assertEquals(SessionLogic.Sect.NotOpen, SessionLogic.sectOf(old))
     }
 
+    /** 2026-12-19: every column on the desk showed an ended session, and Open said none was open. */
+    @Test fun anEndedSessionWithAColumnUpIsOpen() {
+        val desk = listOf(Broker("", "framework", true, null, listOf(
+            s("", "col1", "ended", 300, windowed = true), s("", "col2", "failed", 200, windowed = true),
+            s("", "gone", "ended", 100), s("", "w", "writing", 50),
+        )))
+        assertEquals(listOf(
+            "#Open:2", "[]~col1", "[]~col2",   // under Open, with the monitor, dim as ended rows are
+            "#NotOpen:1", "w",
+            "#Recent:-1", "~gone",              // and not under Recent as well
+        ), shape(SessionLogic.listRows(desk, olderOpen = false)))
+    }
+
     @Test fun ageInWords() {
         assertEquals("now", SessionLogic.age(1000, 990))
         assertEquals("2 min", SessionLogic.age(1000, 1000 - 150))

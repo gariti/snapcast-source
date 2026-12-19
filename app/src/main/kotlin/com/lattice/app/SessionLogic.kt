@@ -195,10 +195,19 @@ object SessionLogic {
     /** A column is up on the desk for it (the relay's `windowed`; a desk from before 2026-12-18 never says so). */
     fun windowed(s: Session): Boolean = s.raw["windowed"] == true
 
-    /** Which of the drawer's lists a session is in, besides Needs you. */
+    /** It ended (or failed): Recent, unless a column is still up for it. */
+    fun ended(s: Session): Boolean = s.state == "ended" || s.state == "failed"
+
+    /**
+     * Which of the drawer's lists a session is in, besides Needs you. A column
+     * up on the desk is Open whatever the agent behind it is doing, ended too
+     * (lmod-agent-menu 0.2.8, AP-260): until 2.6.2 the ended check came first,
+     * and a desk whose every column showed an ended session read "No session
+     * has a column open" (the user, 2026-12-19).
+     */
     fun sectOf(s: Session): Sect = when {
-        s.state == "ended" || s.state == "failed" -> Sect.Recent
         windowed(s) -> Sect.Open
+        ended(s) -> Sect.Recent
         s.state == "stopped" -> Sect.Stopped
         else -> Sect.NotOpen
     }
@@ -224,7 +233,8 @@ object SessionLogic {
         val newest = compareByDescending<Pair<Session, String?>> { it.first.at }.thenBy { it.first.name }.thenBy { it.first.b }
         fun add(sect: Sect, list: List<Pair<Session, String?>>, dim: Boolean = false) {
             out.add(ListRow.Heading(sect, list.size))
-            list.forEach { (s, host) -> out.add(ListRow.Row(sect, s, windowed(s), host, dim)) }
+            // An ended one under Open is dim, as every ended row is.
+            list.forEach { (s, host) -> out.add(ListRow.Row(sect, s, windowed(s), host, dim || ended(s))) }
         }
         val needs = all.filter { needsYou(it.first) }.sortedWith(live)
         if (needs.isNotEmpty()) add(Sect.Needs, needs)
