@@ -168,43 +168,90 @@ object SessionLogic {
     // ---- the list ---------------------------------------------------------------
 
     sealed class ListRow {
-        /** A broker heading: its host, how many sessions, whether it answers. */
-        data class Heading(val b: String, val host: String, val count: Int, val ok: Boolean) : ListRow()
-        data class Row(val session: Session, val dim: Boolean) : ListRow()
-        /** "N more asleep": the sleeping rows past [SLEEP_SHOWN], folded. */
-        data class Folded(val b: String, val count: Int) : ListRow()
+        /** A heading: one of the drawer's lists ([Sect]) and how many it holds. */
+        data class Heading(val sect: Sect, val count: Int) : ListRow()
+        /**
+         * A session in list [sect]. [windowed]: a column is up for it on the
+         * desk (drawn with the monitor); [host]: the broker's host when it is
+         * not this desk, so a row says where it runs (the list is not grouped
+         * by host, the drawer's isn't).
+         */
+        data class Row(val sect: Sect, val session: Session, val windowed: Boolean, val host: String?, val dim: Boolean) : ListRow()
+        /** A quiet line under an empty Open: "No session has a column open." */
+        data class Empty(val sect: Sect, val nothingRunning: Boolean) : ListRow()
+        /** The Older fold under Recent: the ended sessions past [RECENT_SHOWN]. */
+        data class Folded(val count: Int, val open: Boolean) : ListRow()
+        /** A broker that does not answer: one line, last. */
+        data class Down(val b: String, val host: String) : ListRow()
     }
 
-    const val SLEEP_SHOWN = 2
+    /** The Agents drawer's lists, in its order (lmod-agent-menu `AgentMenuModel.build`). */
+    enum class Sect { Needs, Open, NotOpen, Stopped, Recent }
+
+    /** Ended sessions shown before the Older fold (the drawer's `agent-menu.recent-count`). */
+    const val RECENT_SHOWN = 3
     private val GROUP = mapOf("needs-you" to 0, "writing" to 1, "starting" to 1, "ready" to 2)
 
+    /** A column is up on the desk for it (the relay's `windowed`; a desk from before 2026-12-18 never says so). */
+    fun windowed(s: Session): Boolean = s.raw["windowed"] == true
+
+    /** Which of the drawer's lists a session is in, besides Needs you. */
+    fun sectOf(s: Session): Sect = when {
+        s.state == "ended" || s.state == "failed" -> Sect.Recent
+        windowed(s) -> Sect.Open
+        s.state == "stopped" -> Sect.Stopped
+        else -> Sect.NotOpen
+    }
+
+    /** It is asking something: an agent-ask waiting, or a question in the conversation. */
+    fun needsYou(s: Session): Boolean = s.awake && (s.asks > 0 || s.state == "needs-you")
+
     /**
-     * Every broker as a heading over its sessions: awake ones first (needs
-     * you, writing, ready; newest first), then the sleeping ones, newest
-     * first, folded after two unless the broker is in [expanded]. A broker
-     * that does not answer is a heading alone.
+     * The sessions as the Agents drawer lists them: Needs you (only when
+     * something asks), Open (a column is up on the desk; always there, it
+     * answers "what have I got open"), Not open (running, no column), Stopped
+     * (no process; a message starts it again), then Recent (ended, newest
+     * first, folded past [RECENT_SHOWN] unless [olderOpen]). Every broker's
+     * sessions go into the same lists; one that does not answer is a line at
+     * the end. A session asking something is under Needs you AND its own list,
+     * as in the drawer.
      */
-    fun listRows(brokers: List<Broker>, expanded: Set<String>): List<ListRow> {
+    fun listRows(brokers: List<Broker>, olderOpen: Boolean): List<ListRow> {
         val out = ArrayList<ListRow>()
-        for (br in brokers) {
-            out.add(ListRow.Heading(br.b, br.host, br.sessions.size, br.ok))
-            if (!br.ok) continue
-            val awake = br.sessions.filter { it.awake }
-                .sortedWith(compareBy<Session> { GROUP[it.state] ?: 3 }.thenByDescending { it.at }.thenBy { it.name })
-            val asleep = br.sessions.filter { !it.awake }.sortedWith(compareByDescending<Session> { it.at }.thenBy { it.name })
-            awake.forEach { out.add(ListRow.Row(it, dim = false)) }
-            val open = br.b in expanded
-            val shown = if (open) asleep else asleep.take(SLEEP_SHOWN)
-            shown.forEach { out.add(ListRow.Row(it, dim = true)) }
-            if (!open && asleep.size > SLEEP_SHOWN) out.add(ListRow.Folded(br.b, asleep.size - SLEEP_SHOWN))
+        val all = brokers.filter { it.ok }.flatMap { br -> br.sessions.map { it to br.host.takeIf { _ -> br.b != "" } } }
+        val live = compareBy<Pair<Session, String?>> { GROUP[it.first.state] ?: 3 }
+            .thenByDescending { it.first.at }.thenBy { it.first.name }.thenBy { it.first.b }
+        val newest = compareByDescending<Pair<Session, String?>> { it.first.at }.thenBy { it.first.name }.thenBy { it.first.b }
+        fun add(sect: Sect, list: List<Pair<Session, String?>>, dim: Boolean = false) {
+            out.add(ListRow.Heading(sect, list.size))
+            list.forEach { (s, host) -> out.add(ListRow.Row(sect, s, windowed(s), host, dim)) }
         }
+        val needs = all.filter { needsYou(it.first) }.sortedWith(live)
+        if (needs.isNotEmpty()) add(Sect.Needs, needs)
+        val by = all.groupBy { sectOf(it.first) }
+        val open = by[Sect.Open].orEmpty().sortedWith(live)
+        val shut = by[Sect.NotOpen].orEmpty().sortedWith(live)
+        val stopped = by[Sect.Stopped].orEmpty().sortedWith(newest)
+        add(Sect.Open, open)
+        if (open.isEmpty()) out.add(ListRow.Empty(Sect.Open, nothingRunning = shut.isEmpty() && stopped.isEmpty()))
+        if (shut.isNotEmpty()) add(Sect.NotOpen, shut)
+        if (stopped.isNotEmpty()) add(Sect.Stopped, stopped, dim = true)
+        val ended = by[Sect.Recent].orEmpty().sortedWith(newest)
+        if (ended.isNotEmpty()) {
+            out.add(ListRow.Heading(Sect.Recent, -1))   // no count: the fold holds the rest, as in the drawer
+            val shown = if (olderOpen) ended else ended.take(RECENT_SHOWN)
+            shown.forEach { (s, host) -> out.add(ListRow.Row(Sect.Recent, s, false, host, dim = true)) }
+            if (ended.size > RECENT_SHOWN) out.add(ListRow.Folded(ended.size - RECENT_SHOWN, olderOpen))
+        }
+        brokers.filter { !it.ok }.forEach { out.add(ListRow.Down(it.b, it.host)) }
         return out
     }
 
     /** The state as a word a person says. */
     fun stateWord(state: String): String = when (state) {
         "needs-you" -> "needs you"
-        "stopped", "ended" -> "asleep"
+        // "stopped", not "asleep": nothing is running (the drawer's word since 2026-12-05).
+        "stopped" -> "stopped"
         "" -> "unknown"
         else -> state
     }

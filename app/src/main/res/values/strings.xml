@@ -462,7 +462,18 @@
     <string name="loading">loading…</string>
     <string name="menu_mode">Mode</string>
     <string name="menu_model">Model</string>
-    <string name="more_asleep">%1$d more asleep</string>
+    <!-- The session list's lists, the Agents drawer's (2026-12-18) -->
+    <string name="sect_needs">Needs you</string>
+    <string name="sect_open">Open</string>
+    <string name="sect_not_open">Not open</string>
+    <string name="sect_stopped">Stopped</string>
+    <string name="sect_recent">Recent</string>
+    <string name="sect_count">%1$s · %2$d</string>
+    <string name="none_open">No session has a column open.</string>
+    <string name="none_running">Nothing is running.</string>
+    <string name="older_sessions">%1$d older</string>
+    <string name="fewer_sessions">Fewer</string>
+    <string name="open_on_desk">open on the desk</string>
     <string name="more_windows">%1$d more windows</string>
     <string name="new_session">New session</string>
     <string name="next">Next</string>

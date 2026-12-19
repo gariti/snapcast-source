@@ -168,6 +168,8 @@ fun LxDoorRow(
     trailing: String? = null,
     trailingColor: Color? = null,
     icon: ImageVector? = null,
+    /** What [icon] says, read after the title (a row's icon that carries a fact, not decoration). */
+    iconLabel: String? = null,
     current: Boolean = false,
     dim: Boolean = false,
     enabled: Boolean = true,
@@ -179,7 +181,7 @@ fun LxDoorRow(
     val r = lx.roles
     val fg = if (current) r.onAccent else r.ink
     val bg by animateColorAsState(if (current) r.accent else Color.Transparent, tween(lx.fast), label = "rowBg")
-    val spoken = listOfNotNull(title, trailing?.takeIf { it != "›" && it != "▸" }, caption).joinToString(", ")
+    val spoken = listOfNotNull(title, iconLabel, trailing?.takeIf { it != "›" && it != "▸" }, caption).joinToString(", ")
     Row(
         Modifier
             .fillMaxWidth()

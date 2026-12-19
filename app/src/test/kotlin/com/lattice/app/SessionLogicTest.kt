@@ -149,30 +149,50 @@ class SessionLogicTest {
 
     // ---- the list ----
 
-    private fun s(b: String, n: String, state: String, at: Long) =
-        SessProtocol.parseSession(b, mapOf("session" to n, "title" to n, "state" to state, "at" to at))
+    private fun s(b: String, n: String, state: String, at: Long, windowed: Boolean = false, asks: Long = 0) =
+        SessProtocol.parseSession(b, mapOf("session" to n, "title" to n, "state" to state, "at" to at, "windowed" to windowed, "asks" to asks))
 
-    @Test fun groupsByBrokerAwakeFirstSleepersFolded() {
+    private fun shape(rows: List<ListRow>) = rows.map {
+        when (it) {
+            is ListRow.Heading -> "#${it.sect}:${it.count}"
+            is ListRow.Row -> (if (it.windowed) "[]" else "") + (if (it.dim) "~" else "") + it.session.name + (it.host?.let { h -> "@$h" } ?: "")
+            is ListRow.Empty -> "-" + (if (it.nothingRunning) "nothing" else "none-open")
+            is ListRow.Folded -> "+${it.count}" + (if (it.open) "v" else "")
+            is ListRow.Down -> "!${it.host}"
+        }
+    }
+
+    @Test fun listsAsTheDrawerDoes() {
         val brokers = listOf(
             Broker("", "framework", true, null, listOf(
-                s("", "ready1", "ready", 50), s("", "write", "writing", 10), s("", "need", "needs-you", 5),
-                s("", "z1", "stopped", 100), s("", "z2", "ended", 300), s("", "z3", "stopped", 200), s("", "z4", "failed", 1),
+                s("", "ready1", "ready", 50, windowed = true), s("", "write", "writing", 10), s("", "need", "needs-you", 5, windowed = true),
+                s("", "asker", "ready", 60, asks = 1),
+                s("", "z1", "stopped", 100), s("", "z3", "stopped", 200),
+                s("", "e1", "ended", 300), s("", "e2", "ended", 290), s("", "e3", "failed", 280), s("", "e4", "ended", 1), s("", "e5", "ended", 2),
             )),
-            Broker("v3", "v3", true, null, listOf(s("v3", "a", "ready", 1))),
+            Broker("v3", "v3", true, null, listOf(s("v3", "a", "ready", 1), s("v3", "card", "writing", 2, windowed = true))),
             Broker("home-services", "home-services", false, "no socket", emptyList()),
         )
-        val rows = SessionLogic.listRows(brokers, emptySet())
-        val names = rows.map {
-            when (it) {
-                is ListRow.Heading -> "#${it.host}:${it.count}:${it.ok}"
-                is ListRow.Row -> (if (it.dim) "~" else "") + it.session.name
-                is ListRow.Folded -> "+${it.count}"
-            }
-        }
-        assertEquals(listOf("#framework:7:true", "need", "write", "ready1", "~z2", "~z3", "+2", "#v3:1:true", "a", "#home-services:0:false"), names)
+        assertEquals(listOf(
+            "#Needs:2", "[]need", "asker",
+            "#Open:3", "[]need", "[]card@v3", "[]ready1",
+            "#NotOpen:3", "write", "asker", "a@v3",
+            "#Stopped:2", "~z3", "~z1",
+            "#Recent:-1", "~e1", "~e2", "~e3", "+2",
+            "!home-services",
+        ), shape(SessionLogic.listRows(brokers, olderOpen = false)))
+        assertEquals(listOf("~e1", "~e2", "~e3", "~e5", "~e4", "+2v"),
+            shape(SessionLogic.listRows(brokers, olderOpen = true)).dropWhile { it != "~e1" }.dropLast(1))
+    }
 
-        val open = SessionLogic.listRows(brokers, setOf("")).filterIsInstance<ListRow.Row>().filter { it.dim }.map { it.session.name }
-        assertEquals(listOf("z2", "z3", "z1", "z4"), open)
+    @Test fun openIsAlwaysThere() {
+        val bg = listOf(Broker("", "framework", true, null, listOf(s("", "w", "writing", 1))))
+        assertEquals(listOf("#Open:0", "-none-open", "#NotOpen:1", "w"), shape(SessionLogic.listRows(bg, false)))
+        val none = listOf(Broker("", "framework", true, null, listOf(s("", "e", "ended", 1))))
+        assertEquals(listOf("#Open:0", "-nothing", "#Recent:-1", "~e"), shape(SessionLogic.listRows(none, false)))
+        // A desk from before `windowed`: nothing is open, nothing is lost.
+        val old = SessProtocol.parseSession("", mapOf("session" to "x", "state" to "ready"))
+        assertEquals(SessionLogic.Sect.NotOpen, SessionLogic.sectOf(old))
     }
 
     @Test fun ageInWords() {
@@ -186,7 +206,7 @@ class SessionLogicTest {
 
     @Test fun stateWords() {
         assertEquals("needs you", SessionLogic.stateWord("needs-you"))
-        assertEquals("asleep", SessionLogic.stateWord("stopped"))
+        assertEquals("stopped", SessionLogic.stateWord("stopped"))
         assertEquals("writing", SessionLogic.stateWord("writing"))
     }
 

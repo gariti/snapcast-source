@@ -1,6 +1,8 @@
 package com.lattice.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -49,9 +51,12 @@ import com.lattice.app.lx.StatusTone
 import kotlinx.coroutines.delay
 
 /**
- * The session list (C1–C3): the desk's brokers grouped by host, each
- * session a row with its state word and age; asleep ones dim, folded after
- * two per broker. Tap = go there (waking it first). Long-press = Stop · End
+ * The session list (C1–C3), in the Agents drawer's lists (2026-12-18):
+ * Needs you · Open (a column is up on the desk: the monitor icon) · Not open
+ * (running in the background) · Stopped · Recent (ended, older ones folded);
+ * a broker that does not answer is a line at the end. Each session a row
+ * with its state word, age, repo and (another host's) host; stopped and
+ * ended ones dim. Tap = go there (waking it first). Long-press = Stop · End
  * · Forget, the last two asking in red. The bottom band starts a session.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -62,7 +67,7 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
     val store = Link.sessions
     val brokers by store.brokers.collectAsState()
     val voice by store.voice.collectAsState()
-    var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var olderOpen by rememberSaveable { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Session?>(null) }
     var asking by remember { mutableStateOf<Pair<String, Session>?>(null) }
     var status by remember { mutableStateOf<Pair<String, StatusTone>?>(null) }
@@ -179,45 +184,65 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
             }
         },
     ) {
-        val rows = SessionLogic.listRows(brokers, expanded)
-        if (rows.isEmpty()) {
+        val rows = SessionLogic.listRows(brokers, olderOpen)
+        if (rows.none { it is ListRow.Row } && rows.none { it is ListRow.Down }) {
             Spacer(Modifier.weight(1f))
             LxStatus(stringResource(R.string.no_sessions))
             Spacer(Modifier.weight(1f))
         } else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(rows, key = { r ->
                 when (r) {
-                    is ListRow.Heading -> "h:${r.b}"
-                    is ListRow.Row -> "s:${r.session.b}/${r.session.name}"
-                    is ListRow.Folded -> "f:${r.b}"
+                    is ListRow.Heading -> "h:${r.sect}"
+                    // A session under Needs you is in its own list too: the section is part of the key.
+                    is ListRow.Row -> "s:${r.sect}:${r.session.b}/${r.session.name}"
+                    is ListRow.Empty -> "e:${r.sect}"
+                    is ListRow.Folded -> "older"
+                    is ListRow.Down -> "d:${r.b}"
                 }
             }) { r ->
                 when (r) {
-                    is ListRow.Heading -> LxSect(
-                        if (r.ok) r.host else stringResource(R.string.broker_down, r.host), dim = !r.ok,
-                        modifier = Modifier.padding(top = lx.u(0.5f)),
-                    )
+                    is ListRow.Heading -> {
+                        val label = stringResource(when (r.sect) {
+                            SessionLogic.Sect.Needs -> R.string.sect_needs
+                            SessionLogic.Sect.Open -> R.string.sect_open
+                            SessionLogic.Sect.NotOpen -> R.string.sect_not_open
+                            SessionLogic.Sect.Stopped -> R.string.sect_stopped
+                            SessionLogic.Sect.Recent -> R.string.sect_recent
+                        })
+                        LxSect(
+                            if (r.count > 0) stringResource(R.string.sect_count, label, r.count) else label,
+                            modifier = Modifier.padding(top = lx.u(0.5f)),
+                        )
+                    }
                     is ListRow.Row -> {
                         val s = r.session
                         val word = SessionLogic.stateWord(s.state)
                         val age = SessionLogic.age(now, s.at)
                         LxDoorRow(
                             title = s.title.ifBlank { s.name },
-                            caption = listOf(word, age, s.repo).filter { it.isNotBlank() }.joinToString(" · "),
+                            caption = listOf(word, age, s.repo, r.host.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
                             trailing = when {
                                 s.asks > 0 -> stringResource(R.string.asks_you)
                                 s.state == "needs-you" -> word
                                 else -> null
                             },
                             trailingColor = lx.roles.caution,
+                            // The monitor: a column is up for it on the desk.
+                            icon = if (r.windowed) Icons.Outlined.DesktopWindows else null,
+                            iconLabel = if (r.windowed) stringResource(R.string.open_on_desk) else null,
                             dim = r.dim,
                             longClickLabel = stringResource(R.string.session_verbs),
                             onLongClick = { menuFor = s },
                         ) { open(s) }
                     }
-                    is ListRow.Folded -> LxDoorRow(stringResource(R.string.more_asleep, r.count), trailing = "▸", dim = true) {
-                        expanded = expanded + r.b
-                    }
+                    is ListRow.Empty -> LxDoorRow(
+                        stringResource(if (r.nothingRunning) R.string.none_running else R.string.none_open), dim = true,
+                    )
+                    is ListRow.Folded -> LxDoorRow(
+                        if (r.open) stringResource(R.string.fewer_sessions) else stringResource(R.string.older_sessions, r.count),
+                        trailing = if (r.open) "▾" else "▸", dim = true,
+                    ) { olderOpen = !olderOpen }
+                    is ListRow.Down -> LxSect(stringResource(R.string.broker_down, r.host), dim = true, modifier = Modifier.padding(top = lx.u(0.5f)))
                 }
             }
         }
