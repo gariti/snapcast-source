@@ -267,6 +267,8 @@ fun PairingCard(app: AppState, linkedSince: Long) {
                         if (unpairArm.press()) {
                             app.psk = ""; app.onPskChange("")
                             DevicePairing.forget(ctx); app.deviceHk = ""
+                            // The link ends with the pairing (restart stops it when no desk is left).
+                            MediaSessionBeaconService.restart(ctx, "unpair")
                         }
                     }
                 }
@@ -284,7 +286,7 @@ fun PairingCard(app: AppState, linkedSince: Long) {
                     forgetMusic = false
                     MusicDesk.forget(ctx)
                     // Bounce the beacon: the music desk's link ends now.
-                    if (MediaSessionListener.isAccessGranted(ctx)) { MediaSessionBeaconService.stop(ctx); MediaSessionBeaconService.start(ctx) }
+                    MediaSessionBeaconService.restart(ctx, "music desk forgotten")
                 },
             )
         }

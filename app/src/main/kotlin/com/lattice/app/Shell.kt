@@ -601,7 +601,7 @@ private fun LinkLostCard(app: AppState, since: Long, modifier: Modifier = Modifi
             Spacer(Modifier.weight(1f))
             LxButton(stringResource(R.string.try_now), ButtonKind.Primary, icon = Icons.Filled.Refresh) {
                 // The beacon owns the control channel; bouncing it reconnects now.
-                if (MediaSessionListener.isAccessGranted(ctx)) { MediaSessionBeaconService.stop(ctx); MediaSessionBeaconService.start(ctx) }
+                MediaSessionBeaconService.restart(ctx, "try now")
             }
         },
     )

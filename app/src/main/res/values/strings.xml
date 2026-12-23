@@ -310,7 +310,7 @@
 
     <!-- more › music -->
     <string name="music_headline">Tell the desktop when music plays</string>
-    <string name="music_body">With Notification access, the phone can see music playing through a cast target (a KEF, a Chromecast, AirPlay) and the desktop\'s visualizer follows it.</string>
+    <string name="music_body">With Notification access, the phone can see music playing through a cast target (a KEF, a Chromecast, AirPlay) and the desktop\'s visualizer follows it. Optional: the link, sessions and fingerprint unlock work without it.</string>
     <string name="music_playing">Playing · %1$d</string>
     <string name="music_listening">Listening · nothing playing</string>
     <string name="music_not_running">Not running</string>

@@ -28,9 +28,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Foreground service that tells the NixOS desktop about the phone's media
- * state. Independent of AudioCaptureService — works for cast playback where
- * audio never touches the phone's audio path.
+ * Foreground service that owns the phone's link to the desk (the control
+ * channel: sessions, desktop auth, dictation, agent notifications) and, when
+ * Notification access is granted, tells the desk about the phone's media
+ * state. It runs whenever the phone is paired ([ensure], [LinkGate]); the grant
+ * gates only the media half: without it MediaSessionListener is never bound, so
+ * its state stays "nothing playing", and the music desk's link is not opened.
+ * Independent of AudioCaptureService — works for cast playback where audio
+ * never touches the phone's audio path.
  *
  * Transport: the slink control channel (ControlChannelClient, TCP 4906) —
  * authenticated, EVENT-DRIVEN: media / now-playing changes are pushed only when
@@ -121,7 +126,9 @@ class MediaSessionBeaconService : LifecycleService() {
         // The music desk: a second, media-only link (MusicDesk). Never to the
         // paired desk itself: two links to one phone-link would evict each
         // other on every reconnect.
-        if (musicLink == null) {
+        // Media only, so it needs Notification access; granted later, the next
+        // resume comes through here again and opens it.
+        if (musicLink == null && MediaSessionListener.isAccessGranted(this)) {
             val music = MusicDesk.get(this)
             if (music != null && music.host != host && music.host !in LinkHosts.all(this)) {
                 Log.i(TAG, "music desk candidates: ${music.hosts.joinToString(", ")}")
@@ -286,12 +293,41 @@ class MediaSessionBeaconService : LifecycleService() {
         private val _serviceState = MutableStateFlow<ServiceState>(ServiceState.Idle("Not started"))
         val serviceState: StateFlow<ServiceState> = _serviceState.asStateFlow()
 
-        fun start(context: Context) {
-            val i = Intent(context, MediaSessionBeaconService::class.java)
-            context.startForegroundService(i)
+        /** Whether there is a link to run: the paired desk's, or the music desk's ([LinkGate]). */
+        private fun wanted(context: Context, access: Boolean): Boolean =
+            LinkGate.desk(
+                LinkHosts.primary(context),
+                Prefs.of(context).getString(Prefs.KEY_PSK, "").orEmpty(),
+                DevicePairing.get(context) != null,
+            ) || LinkGate.musicDesk(MusicDesk.get(context) != null, access)
+
+        /** Start the link if there is a desk to link to; logs why when it does not. Safe to call repeatedly. */
+        fun ensure(context: Context, why: String) {
+            val access = MediaSessionListener.isAccessGranted(context)
+            if (!wanted(context, access)) { Log.i(TAG, "ensure($why): not paired, link not started"); return }
+            Log.i(TAG, "ensure($why): starting link (notification access ${if (access) "granted" else "not granted: media off"})")
+            start(context)
         }
 
-        fun stop(context: Context) {
+        /** Bounce the link onto a new pairing / host (or end it after an unpair). */
+        fun restart(context: Context, why: String) {
+            stop(context)
+            ensure(context, why)
+        }
+
+        private fun start(context: Context) {
+            val i = Intent(context, MediaSessionBeaconService::class.java)
+            // A pairing check can outlive the app being in front, and Android 12+
+            // then refuses the start (an IllegalStateException). The next resume
+            // starts it.
+            try {
+                context.startForegroundService(i)
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "start refused: ${e.message}")
+            }
+        }
+
+        private fun stop(context: Context) {
             context.stopService(Intent(context, MediaSessionBeaconService::class.java))
         }
     }

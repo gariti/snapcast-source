@@ -67,7 +67,7 @@ fun PairingState.connect(ctx: Context, app: AppState, scope: kotlinx.coroutines.
             // LAN candidate worth racing on every reconnect.
             if (!byAddress) LinkHosts.addLan(ctx, paired)
             // The beacon owns the control channel; bounce it onto the new pairing.
-            if (MediaSessionListener.isAccessGranted(ctx)) { MediaSessionBeaconService.stop(ctx); MediaSessionBeaconService.start(ctx) }
+            MediaSessionBeaconService.restart(ctx, "typed code")
             status = strings.paired.format(Names.host(paired)) to StatusTone.Ok
         } else {
             status = (if (byAddress) strings.didNotAnswer.format(Names.host(app.host)) else strings.noDesktop) to StatusTone.Error

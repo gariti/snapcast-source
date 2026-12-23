@@ -136,12 +136,13 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="media_session_beacon" />
+                android:value="desk_link_and_media_session_beacon" />
         </service>
 
-        <!-- Restart the beacon after a reboot so background/cast playback is detected
-             without the user opening the app. Guarded inside the receiver: only starts
-             when a host is configured AND Notification Access is granted. -->
+        <!-- Restart the desk link after a reboot (and with it the media beacon, so
+             background/cast playback is detected without the user opening the app).
+             Guarded inside the receiver: only starts when the phone is paired.
+             Notification access gates only the media half, never the link. -->
         <receiver
             android:name=".BootReceiver"
             android:exported="true"

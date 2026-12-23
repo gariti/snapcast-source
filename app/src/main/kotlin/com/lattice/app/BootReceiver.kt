@@ -3,11 +3,10 @@ package com.lattice.app
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 
 /**
- * Brings the media-session beacon back up after a reboot so background / cast
- * playback is detected without the user opening the app.
+ * Brings the desk link back up after a reboot, and with it the media beacon, so
+ * background / cast playback is detected without the user opening the app.
  *
  * Why this exists: MediaSessionBeaconService was previously only started from
  * MainActivity.onResume(), so after a reboot (or the OS killing the app) the
@@ -15,9 +14,9 @@ import android.util.Log
  * whole light show (riri colour wash + CircleWave rings, both gated on
  * PhoneSpectrumService.mediaSessionPlaying) stayed dark until then.
  *
- * Only starts the beacon when it can actually do something: a host is configured
- * and Notification Access is granted (the beacon reads media state from the
- * system-bound MediaSessionListener, which is useless without that grant).
+ * Starts whenever the phone is paired. The same service carries the desk link
+ * (sessions, desktop auth, agent notifications), which needs no Notification
+ * access; only its media half does, and that half idles without the grant.
  */
 class BootReceiver : BroadcastReceiver() {
 
@@ -29,24 +28,6 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
-        // Mirror MainActivity's prefs constants — keep in sync.
-        val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
-        val host = prefs.getString("host", "") ?: ""
-
-        if (host.isBlank()) {
-            Log.i(TAG, "Boot: no host configured, beacon not started")
-            return
-        }
-        if (!MediaSessionListener.isAccessGranted(context)) {
-            Log.i(TAG, "Boot: Notification Access not granted, beacon not started")
-            return
-        }
-
-        Log.i(TAG, "Boot: starting media-session beacon")
-        MediaSessionBeaconService.start(context)
-    }
-
-    companion object {
-        private const val TAG = "BootReceiver"
+        MediaSessionBeaconService.ensure(context, "boot")
     }
 }

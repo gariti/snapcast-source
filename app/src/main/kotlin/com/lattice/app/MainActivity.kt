@@ -160,15 +160,11 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Auto-start the cast-detection beacon whenever host is set AND
-        // Notification Access is granted. Stays running until the user revokes
-        // either condition; safe to call repeatedly (startForegroundService is
-        // idempotent on the same component).
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val host = prefs.getString(KEY_HOST, "") ?: ""
-        if (host.isNotBlank() && MediaSessionListener.isAccessGranted(this)) {
-            MediaSessionBeaconService.start(this)
-        }
+        // Bring the desk link up whenever the phone is paired. Notification
+        // access only gates the media beacon inside the service, never the
+        // link. Safe to call repeatedly (startForegroundService is idempotent
+        // on the same component).
+        MediaSessionBeaconService.ensure(this, "resume")
         // A trusted request whose activity was already on top (no new intent).
         OpenGate.take()?.let { r -> state?.openRequest = r }
         armUnlockPrompt()
@@ -367,10 +363,7 @@ class MainActivity : FragmentActivity() {
                 }
                 // Bounce the beacon either way: it picks up the new host + code
                 // now, and the link to the old desktop ends as the ask said.
-                if (MediaSessionListener.isAccessGranted(appCtx)) {
-                    MediaSessionBeaconService.stop(appCtx)
-                    MediaSessionBeaconService.start(appCtx)
-                }
+                MediaSessionBeaconService.restart(appCtx, "pair")
             }
         }
 
@@ -399,10 +392,7 @@ class MainActivity : FragmentActivity() {
                     LinkHosts.storeLan(appCtx, link.lan)
                 }
                 setPairStatus(appCtx.getString(R.string.qr_device_checking, Names.host(link.host)), StatusTone.Info)
-                if (MediaSessionListener.isAccessGranted(appCtx)) {
-                    MediaSessionBeaconService.stop(appCtx)
-                    MediaSessionBeaconService.start(appCtx)
-                }
+                MediaSessionBeaconService.restart(appCtx, "pair")
             }
         }
 
@@ -431,10 +421,7 @@ class MainActivity : FragmentActivity() {
                     setPairStatus(appCtx.getString(R.string.qr_no_answer, Names.host(link.host)), StatusTone.Warn)
                 }
                 // Bounce the beacon: it opens the music desk's link now.
-                if (MediaSessionListener.isAccessGranted(appCtx)) {
-                    MediaSessionBeaconService.stop(appCtx)
-                    MediaSessionBeaconService.start(appCtx)
-                }
+                MediaSessionBeaconService.restart(appCtx, "pair")
             }
         }
     }
