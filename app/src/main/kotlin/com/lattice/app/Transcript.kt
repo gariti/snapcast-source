@@ -396,23 +396,23 @@ private fun OpenStep(it: Item) {
     }
 }
 
-/** Changed lines: taken out with −, put in with +; the mark says it, the tint only helps. */
+/** Changed lines: taken out with −, put in with +; the mark says it, the tint only helps. [whole]: long lines wrap and all are spoken, for what you are asked to allow. */
 @Composable
-internal fun DiffBox(lines: List<Convo.DiffLine>, more: Boolean) {
+internal fun DiffBox(lines: List<Convo.DiffLine>, more: Boolean, whole: Boolean = false) {
     val lx = LxTheme.current
     val out = stringResource(R.string.diff_out); val put = stringResource(R.string.diff_in)
-    val said = remember(lines, more) {
-        lines.take(12).joinToString("\n") { l -> when (l.mark) { '-' -> "$out ${l.text.trim()}"; '+' -> "$put ${l.text.trim()}"; else -> l.text.trim() } } + if (more) " …" else ""
+    val said = remember(lines, more, whole) {
+        lines.take(if (whole) lines.size else 12).joinToString("\n") { l -> when (l.mark) { '-' -> "$out ${l.text.trim()}"; '+' -> "$put ${l.text.trim()}"; else -> l.text.trim() } } + if (more) " …" else ""
     }
     Box(
         Modifier.fillMaxWidth().padding(bottom = lx.u(0.4f)).clip(RoundedCornerShape(lx.radiusRow)).background(lx.ink(0.05f))
             .semantics(mergeDescendants = true) { contentDescription = said }
-            .horizontalScroll(rememberScrollState()),
+            .then(if (whole) Modifier else Modifier.horizontalScroll(rememberScrollState())),
     ) {
-        Column(Modifier.width(IntrinsicSize.Max).padding(vertical = lx.u(0.4f))) {
+        Column((if (whole) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max)).padding(vertical = lx.u(0.4f))) {
             for (l in lines) LxText(
                 (when (l.mark) { '-' -> "− "; '+' -> "+ "; else -> "  " }) + l.text.replace("\t", "    "),
-                Type.data, if (l.mark == ' ') lx.ink3 else lx.roles.ink, maxLines = 1,
+                Type.data, if (l.mark == ' ') lx.ink3 else lx.roles.ink, maxLines = if (whole) Int.MAX_VALUE else 1,
                 modifier = Modifier.fillMaxWidth()
                     .background(when (l.mark) { '-' -> lx.roles.warn.copy(alpha = 0.14f); '+' -> lx.roles.ok.copy(alpha = 0.14f); else -> androidx.compose.ui.graphics.Color.Transparent })
                     .padding(horizontal = lx.u(0.6f)),

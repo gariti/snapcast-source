@@ -457,26 +457,29 @@ private fun AskPanel(key: Key, seq: Long, item: Item, step: Pair<Long, Item>?, s
     Column(Modifier.fillMaxWidth().padding(top = lx.u(0.5f))) {
         LxText(item.title.ifBlank { item.text }, Type.heading, maxLines = 4)
         val question = item.kind == SessProtocol.Kind.Question
-        if (item.title.isNotBlank() && item.text.isNotBlank()) Box(Modifier.heightIn(max = lx.u(9f)).verticalScroll(rememberScrollState())) {
+        if (!question && item.title.isNotBlank() && item.text.isNotBlank()) Box(Modifier.heightIn(max = lx.u(9f)).verticalScroll(rememberScrollState())) {
             LxText(item.text, Type.body, lx.ink2)
         }
         // What it asks about is on the step; the desk sends a long one short, so
         // the rest is fetched, and nothing is allowed unseen.
         val linked by store.connected.collectAsState()
         val parts = listOfNotNull(step, seq to item)
-        val got = remember(key, request) { mutableStateMapOf<Int, Item>() }
+        // Fetched bodies, each under the very item it completes: a changed step is fetched anew.
+        val got = remember(key, request) { mutableStateMapOf<Item, Item>() }
         var unseen by remember(key, request) { mutableStateOf(false) }
-        val whole = parts.mapIndexed { n, (_, it) -> got[n + 2 - parts.size] ?: it.takeIf { x -> !x.cut } }
-        val here by rememberUpdatedState(parts)
-        if (question) LaunchedEffect(key, request, linked, whole.all { it != null }) {
+        val whole = parts.map { (_, it) -> if (it.cut) got[it] else it }
+        // The question names a step that is not here (yet): what it asks is not known.
+        val astray = question && step == null && item.id?.startsWith("q-") == true && Convo.questionCommand(item).isEmpty() && Convo.diffs(item).isEmpty()
+        if (astray) LaunchedEffect(key, request, linked) { if (linked) store.loadMore(key) }
+        if (question) LaunchedEffect(key, request, linked, parts) {
             if (!linked) return@LaunchedEffect
+            unseen = false
             for (wait in Pictures.AGAIN) {
                 var retry = false
-                for ((n, p) in here.withIndex()) {
-                    val slot = n + 2 - here.size   // 0 the step, 1 the question
-                    if (!p.second.cut || slot in got) continue
-                    val r = suspendCancellableCoroutine<SessProtocol.BodyReply?> { c -> store.body(key, p.first) { _, r -> if (c.isActive) c.resume(r) } }
-                    if (r != null && !r.cut) got[slot] = r.item else { unseen = true; if (r == null) retry = true }
+                for ((n, it) in parts) {
+                    if (!it.cut || it in got) continue
+                    val r = suspendCancellableCoroutine<SessProtocol.BodyReply?> { c -> store.body(key, n) { _, r -> if (c.isActive) c.resume(r) } }
+                    if (r != null && !r.cut) got[it] = r.item else { unseen = true; if (r == null) retry = true }
                 }
                 if (!retry) break
                 delay(wait)
@@ -484,11 +487,12 @@ private fun AskPanel(key: Key, seq: Long, item: Item, step: Pair<Long, Item>?, s
         }
         // The whole of what you are asked to allow: it scrolls, it is never cut.
         val shown = parts.mapIndexed { n, (_, it) -> whole[n] ?: it }
-        val head = item.title.ifBlank { item.text }.trim()
+        val q = shown.last()
+        val head = q.title.ifBlank { q.text }.trim()
         val command = remember(shown, head) {
             if (!question) Convo.questionCommand(item) else (
                 (shown.map { it.title.trim() } + head).filter { it != head || !Convo.fitsHeading(it) } +   // the heading may cut it
-                    shown.map { Convo.questionCommand(it) }.filter { it != head }
+                    shown.flatMap { listOf(it.text.trim(), Convo.questionCommand(it)) }.filter { it != head }
                 ).filter { it.isNotEmpty() }.distinct().joinToString("\n\n")
         }
         if (command.isNotEmpty()) Box(
@@ -498,12 +502,12 @@ private fun AskPanel(key: Key, seq: Long, item: Item, step: Pair<Long, Item>?, s
         // Every line an edit changes; one too long to draw is not allowed from here.
         val edits = remember(shown) { if (question) shown.flatMap { Convo.diffs(it) }.map { d -> d.path to Convo.preview(d, 1000) } else emptyList() }
         if (edits.isNotEmpty()) Column(Modifier.padding(top = lx.u(0.4f)).heightIn(max = lx.u(11f)).verticalScroll(rememberScrollState())) {
-            for ((path, d) in edits) { if (path != null) LxText(path, Type.caption, lx.ink2); DiffBox(d.first, d.second) }
+            for ((path, d) in edits) { if (path != null) LxText(path, Type.caption, lx.ink2); DiffBox(d.first, d.second, whole = true) }
         }
         val tooLong = edits.any { it.second.second }
-        val allShown = whole.all { it != null } && !tooLong
+        val allShown = whole.all { it != null } && !tooLong && !astray
         if (question && !allShown) {
-            if (unseen || tooLong) LxStatus(stringResource(R.string.question_cut), StatusTone.Warn)
+            if (unseen || tooLong || astray) LxStatus(stringResource(R.string.question_cut), StatusTone.Warn)
             else LxText(stringResource(R.string.question_rest), Type.caption, lx.ink2)
         }
         if (question) {
