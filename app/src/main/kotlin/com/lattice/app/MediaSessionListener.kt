@@ -2,6 +2,7 @@ package com.lattice.app
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -119,12 +120,21 @@ class MediaSessionListener : NotificationListenerService() {
             c.playbackState?.state == PlaybackState.STATE_PLAYING
         }
 
-        // Pick the controller that best represents "what's playing": prefer a
-        // PLAYING session, else the first one. This is the command target and
-        // the source of now-playing metadata/volume.
-        val active = controllers.firstOrNull {
-            it.playbackState?.state == PlaybackState.STATE_PLAYING
-        } ?: controllers.firstOrNull()
+        // The command target and the source of now-playing metadata/volume:
+        // what is playing, else what played last (SessionPick).
+        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val lastPlayed = prefs.getString(KEY_LAST_PLAYED, null)
+        val active = controllers.getOrNull(SessionPick.pick(controllers.map { c ->
+            SessionPick.Candidate(
+                app = c.packageName ?: "",
+                playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
+                speech = c.playbackInfo?.audioAttributes?.contentType ==
+                    AudioAttributes.CONTENT_TYPE_SPEECH,
+            )
+        }, lastPlayed))
+        if (playing && active != null && active.packageName != lastPlayed) {
+            prefs.edit().putString(KEY_LAST_PLAYED, active.packageName).apply()
+        }
         activeController = active
 
         val md = active?.metadata
@@ -238,6 +248,8 @@ class MediaSessionListener : NotificationListenerService() {
 
     companion object {
         private const val TAG = "MediaSessionListener"
+        private const val PREFS = "media_sessions"
+        private const val KEY_LAST_PLAYED = "last_played"
 
         // Reverse-command opcodes (must match phone-command sender + QML).
         const val CMD_SET_VOLUME = 1
