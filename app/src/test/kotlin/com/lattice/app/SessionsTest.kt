@@ -341,4 +341,17 @@ class SessionsTest {
     @Test fun otherFramesAreNotOurs() {
         assertFalse(st.onFrame(mapOf("t" to "desk")))
     }
+
+    @Test fun aPictureIsAskedForByItemAndPlaceNeverByPath() {
+        connect()
+        var got: SessProtocol.PictureReply? = null
+        st.picture(a, 7, 1, 196608) { _, p -> got = p }
+        val m = last("picture")
+        assertEquals(setOf("t", "id", "op", "b", "s", "item", "index", "offset"), m.keys)
+        assertEquals(7L, m["item"]); assertEquals(1L, m["index"]); assertEquals(196608L, m["offset"])
+        st.onFrame(mapOf("t" to "sessr", "id" to m["id"], "ok" to true, "size" to 200000L, "offset" to 196608L, "eof" to true, "data" to ByteArray(3)))
+        assertEquals(true, got!!.eof); assertEquals(200000L, got!!.size); assertEquals(null, got!!.mime)
+        st.image(a, 7, 0) { _, _ -> }
+        assertFalse("edge" in last("image"))   // an old desk gets the frame it always got
+    }
 }

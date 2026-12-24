@@ -1,6 +1,27 @@
 package com.lattice.app
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
+import com.lattice.app.lx.LxBtns
 import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,7 +46,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -74,6 +94,8 @@ import com.lattice.app.lx.symbol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import androidx.compose.ui.unit.dp
@@ -198,28 +220,64 @@ fun SessionPage(
         }
     }
 
-    val listState = rememberLazyListState()
-    val rows = t.rows
-    // Opens on the tail; follows it while you are at the bottom.
-    var opened by remember(key) { mutableStateOf(false) }
-    val atEnd by remember { derivedStateOf { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= listState.layoutInfo.totalItemsCount - 2 } ?: true } }
-    LaunchedEffect(rows.size, t.items.lastOrNull()?.second?.text?.length) {
-        if (rows.isEmpty()) return@LaunchedEffect
-        if (!opened) { listState.scrollToItem(rows.size - 1); opened = true }
-        else if (atEnd) listState.animateScrollToItem(rows.size - 1)
+    // ── the conversation, or a helper's own view of its work ───────────
+    var helper by rememberSaveable(key.b, key.s) { mutableStateOf<String?>(null) }
+    val helperItem = helper?.let { h -> t.items.lastOrNull { it.second.kind == SessProtocol.Kind.Subagent && it.second.agent == h }?.second }
+    // A helper started by a helper goes back to that one.
+    fun leaveHelper() { helper = helperItem?.parent }
+    DisposableEffect(helper, helperItem?.parent, slots) {
+        val leave: () -> Unit = { leaveHelper() }
+        if (helper != null) slots.helper = leave
+        onDispose { if (slots.helper === leave) slots.helper = null }
     }
+    val rows = remember(t.items, helper) { Convo.rows(t.items, helper) }
+    val rowKeys = remember(rows) { rows.map { rowKey(it) } }
+    val listState = remember(key, helper) { LazyListState() }
+    // Opens on the end and stays there while you are at it. Scrolling back lets go
+    // (whatever moved the list: a finger, TalkBack, a key); the end takes hold again.
+    var follow by remember(listState) { mutableStateOf(true) }
+    var mark by remember(listState) { mutableStateOf<String?>(null) }
+    var opened by remember(listState) { mutableStateOf(false) }
+    val keysNow by rememberUpdatedState(rowKeys)
+    val ours = remember(listState) { booleanArrayOf(false) }
+    suspend fun toEnd(animate: Boolean) {
+        ours[0] = true
+        try {
+            val last = listState.layoutInfo.totalItemsCount - 1
+            if (last >= 0) if (animate) listState.animateScrollToItem(last) else listState.scrollToItem(last)
+        } finally { ours[0] = false }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { moving ->
+            if (moving && !ours[0]) { if (follow) mark = keysNow.lastOrNull(); follow = false }
+            else if (!moving && !follow && !listState.canScrollForward) { follow = true; mark = null }
+        }
+    }
+    LaunchedEffect(listState) {
+        // New rows, longer text, a picture's shape, the keyboard: whatever pushes the end out of sight.
+        snapshotFlow { Triple(listState.layoutInfo.totalItemsCount, listState.canScrollForward, follow && !listState.isScrollInProgress) }.collect { (n, more, go) ->
+            if (n > 1 && go && (more || !opened)) { toEnd(false); opened = true }
+        }
+    }
+    val fresh = if (follow) 0 else Convo.newSince(rowKeys, mark)
     // Scrolled to the top: older items.
-    val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 } }
-    LaunchedEffect(atTop, t.hasMore, t.loading, opened) { if (opened && atTop && t.hasMore && !t.loading) store.loadMore(key) }
+    val atTop by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 } }
+    LaunchedEffect(atTop, t.hasMore, t.loading, opened, rows.isEmpty()) { if ((opened && atTop || rows.isEmpty()) && t.items.isNotEmpty() && t.hasMore && !t.loading) store.loadMore(key) }
+    var held by remember { mutableStateOf<Item?>(null) }
+    val harness = Convo.harnessName(session.harness)
+    val scene = RowScene(
+        key, session.cwd, harness, helper, state, rowKeys.lastOrNull(),
+        onHelper = { helper = it }, onHold = { held = it }, onRestart = { store.wake(key) { say(it) } },
+    )
     // New agent text, once per turn, politely.
-    val lastAgent = t.items.lastOrNull { it.second.kind == SessProtocol.Kind.Agent && it.second.done }?.second?.text
+    val lastAgent = t.items.lastOrNull { it.second.kind == SessProtocol.Kind.Agent && it.second.done && it.second.parent == null }?.second?.text
     var announced by remember(key) { mutableStateOf<String?>(null) }
     LaunchedEffect(lastAgent, state) { if (state != "writing" && lastAgent != null) announced = lastAgent.take(400) }
 
     PageFrame(
-        title = title,
-        caption = AnnotatedString("$word · $host"),
-        paneName = "$title, $word",
+        title = if (helper != null) helperItem?.title?.ifBlank { null } ?: stringResource(R.string.helper) else title,
+        caption = AnnotatedString(if (helper != null) helperItem?.let { Convo.helper(it) } ?: "" else "$word · $host"),
+        paneName = if (helper != null) stringResource(R.string.helper_pane, helperItem?.title.orEmpty()) else "$title, $word",
         actions = actions, onTurn = onTurn,
         onTitle = { menu = true }, titleAction = stringResource(R.string.session_verbs),
         bottom = {
@@ -227,7 +285,8 @@ fun SessionPage(
             dict.failure?.let { LxStatus(it, StatusTone.Error) }
             AgentAsks(key, t.asks, ::say)
             when {
-                ask != null -> AskPanel(key, ask.first, ask.second, ::say)
+                ask != null -> AskPanel(key, ask.first, ask.second, Convo.askedStep(t.items, ask.second), ::say)
+                helper != null -> LxBtns { LxButton(stringResource(R.string.back_to_conversation), ButtonKind.Primary) { leaveHelper() } }
                 conversing -> ConvStrip(convState, hfAvailable, convActive, onEnd = { endConv() })
                 else -> {
                     if (pictures.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(lx.u(0.4f)), modifier = Modifier.padding(bottom = lx.u(0.4f))) {
@@ -263,12 +322,31 @@ fun SessionPage(
     ) {
         Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = announced ?: "" })
         if (t.detachedWhy != null && !t.attached) LxStatus(stringResource(R.string.detached, t.detachedWhy ?: ""), StatusTone.Warn)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
-            if (t.loading) item(key = "loading") { LxText(stringResource(R.string.loading), Type.caption, lx.ink3) }
-            items(rows, key = { rowKey(it) }) { r -> TranscriptRow(key, r) }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                if (t.loading) item(key = "loading") { LxText(stringResource(R.string.loading), Type.caption, lx.ink3) }
+                items(rows, key = { rowKey(it) }) { r -> TranscriptRow(scene, r) }
+                item(key = "end") { Spacer(Modifier.height(1.dp)) }
+            }
+            androidx.compose.animation.AnimatedVisibility(fresh > 0, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(lx.fast)), exit = fadeOut(tween(lx.fast))) {
+                var n by remember { mutableIntStateOf(fresh) }
+                if (fresh > 0) n = fresh
+                val said = pluralStringResource(R.plurals.new_below, n, n)
+                Box(
+                    Modifier.padding(bottom = lx.u(0.5f)).heightIn(min = lx.tap).clip(CircleShape)
+                        .background(lerp(lx.roles.ground, lx.roles.accent, 0.3f)).border(lx.hairline, lx.accent(0.6f), CircleShape)
+                        .clickable(role = Role.Button) { scope.launch { follow = true; mark = null; toEnd(!lx.reduceMotion) } }
+                        .semantics { contentDescription = said; liveRegion = LiveRegionMode.Polite }
+                        .padding(horizontal = lx.u(1.1f)),
+                    contentAlignment = Alignment.Center,
+                ) { LxText(stringResource(R.string.n_new, n), Type.caption, maxLines = 1) }
+            }
         }
     }
 
+    // "Copied." is news for a moment, not a state.
+    LaunchedEffect(status) { if (status?.second == StatusTone.Info) { delay(4000); status = null } }
+    MessageMenu(held, onDismiss = { held = null }, onCopied = { status = ctx.getString(R.string.copied) to StatusTone.Info })
     LxMenu(
         shown = menu, title = title,
         items = listOfNotNull(
@@ -369,20 +447,68 @@ private fun ConvStrip(state: ConvProtocol.State, handsFree: Boolean, take: Boole
  * lower right. A form: one field at a time, options as rows (the picked one
  * inverted), an Other field, Skip · Next / Send.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AskPanel(key: Key, seq: Long, item: Item, say: (SessProtocol.Reply) -> Unit) {
+private fun AskPanel(key: Key, seq: Long, item: Item, step: Pair<Long, Item>?, say: (SessProtocol.Reply) -> Unit) {
     val lx = LxTheme.current
     val store = Link.sessions
     val request = (item.raw["request"] as? String) ?: item.id ?: seq.toString()
     Column(Modifier.fillMaxWidth().padding(top = lx.u(0.5f))) {
         LxText(item.title.ifBlank { item.text }, Type.heading, maxLines = 4)
-        if (item.title.isNotBlank() && item.text.isNotBlank()) LxText(item.text, Type.body, lx.ink2, maxLines = 6)
-        if (item.kind == SessProtocol.Kind.Question) {
+        val question = item.kind == SessProtocol.Kind.Question
+        if (item.title.isNotBlank() && item.text.isNotBlank()) Box(Modifier.heightIn(max = lx.u(9f)).verticalScroll(rememberScrollState())) {
+            LxText(item.text, Type.body, lx.ink2)
+        }
+        // What it asks about is on the step; the desk sends a long one short, so
+        // the rest is fetched, and nothing is allowed unseen.
+        val linked by store.connected.collectAsState()
+        val about = step?.second ?: item
+        var got by remember(key, request) { mutableStateOf<Item?>(null) }
+        var unseen by remember(key, request) { mutableStateOf(false) }
+        val full = got ?: about.takeIf { !it.cut }
+        val rowSeq by rememberUpdatedState(step?.first ?: seq)
+        if (question) LaunchedEffect(key, request, linked, full != null) {
+            if (full != null || !linked) return@LaunchedEffect
+            for (wait in Pictures.AGAIN) {
+                val r = suspendCancellableCoroutine<SessProtocol.BodyReply?> { c -> store.body(key, rowSeq) { _, r -> if (c.isActive) c.resume(r) } }
+                if (r != null && !r.cut) { got = r.item; unseen = false; break }
+                unseen = true
+                if (r != null) break
+                delay(wait)
+            }
+        }
+        // The whole of what you are asked to allow: it scrolls, it is never cut.
+        val shown = full ?: about
+        val command = remember(shown, item) {
+            val head = item.title.trim()
+            listOf(
+                if (question && !Convo.fitsHeading(head)) head else "",   // the heading may cut it
+                if (question && shown.title.trim() != head) shown.title.trim() else "",
+                Convo.questionCommand(shown).let { c -> if (c == head) "" else c },
+            ).filter { it.isNotEmpty() }.joinToString("\n\n")
+        }
+        if (command.isNotEmpty()) Box(
+            Modifier.fillMaxWidth().padding(top = lx.u(0.4f)).heightIn(max = lx.u(11f)).clip(RoundedCornerShape(lx.radiusRow))
+                .background(lx.ink(0.06f)).verticalScroll(rememberScrollState()).padding(lx.u(0.6f)),
+        ) { LxText(command, Type.data) }
+        // An edit the conversation shows only the start of.
+        val edits = remember(shown) { if (question) Convo.diffs(shown).map { d -> d.path to Convo.preview(d, 1000) } else emptyList() }
+        if (edits.size > 2 || edits.any { it.second.first.size > 10 }) Column(Modifier.padding(top = lx.u(0.4f)).heightIn(max = lx.u(11f)).verticalScroll(rememberScrollState())) {
+            for ((path, d) in edits) { if (path != null) LxText(path, Type.caption, lx.ink2); DiffBox(d.first, d.second) }
+        }
+        if (question && full == null) {
+            if (unseen) LxStatus(stringResource(R.string.question_cut), StatusTone.Warn)
+            else LxText(stringResource(R.string.question_rest), Type.caption, lx.ink2)
+        }
+        if (question) {
             val opts = SessionLogic.questionButtons(item.options)
-            Row(Modifier.fillMaxWidth().padding(top = lx.u(0.6f)), horizontalArrangement = Arrangement.spacedBy(lx.u(0.5f), Alignment.End)) {
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = lx.u(0.6f)),
+                horizontalArrangement = Arrangement.spacedBy(lx.u(0.5f), Alignment.End), verticalArrangement = Arrangement.spacedBy(lx.u(0.4f)),
+            ) {
                 opts.forEachIndexed { i, o ->
                     val last = i == opts.size - 1
-                    LxButton(optionLabel(o), if (last && o.kind == "allow_once") ButtonKind.Primary else ButtonKind.Quiet) {
+                    LxButton(optionLabel(o), if (last && o.kind == "allow_once") ButtonKind.Primary else ButtonKind.Quiet, enabled = full != null || o.kind.startsWith("reject")) {
                         store.answer(key, request, o.id) { say(it) }
                     }
                 }
@@ -455,14 +581,22 @@ private fun FormPanel(key: Key, request: String, item: Item, say: (SessProtocol.
         f.description?.let { LxText(it, Type.caption, lx.ink2, maxLines = 4) }
         Spacer(Modifier.height(lx.u(0.3f)))
         if (f.options.isNotEmpty()) {
-            Column(Modifier.heightIn(max = lx.u(16f))) {
-                for (o in f.options.take(8)) LxDoorRow(o.label, o.description, current = steps.picked(o.value)) { steps = steps.pick(o.value) }
+            Column(Modifier.heightIn(max = lx.u(18f)).verticalScroll(rememberScrollState())) {
+                for (o in f.options) {
+                    LxDoorRow(o.label, o.description, current = steps.picked(o.value)) { steps = steps.pick(o.value) }
+                    // What the picked answer would look like, as the asker drew it.
+                    if (steps.picked(o.value) && !o.preview.isNullOrBlank()) Box(
+                        Modifier.fillMaxWidth().padding(vertical = lx.u(0.3f)).clip(RoundedCornerShape(lx.radiusRow)).background(lx.ink(0.06f))
+                            .horizontalScroll(rememberScrollState()).padding(lx.u(0.6f)),
+                    ) { LxText(o.preview, Type.data, lx.ink2) }
+                }
             }
             if (f.otherKey != null) LxField(f.otherTitle ?: stringResource(R.string.other), steps.other[f.key] ?: "", { steps = steps.typeOther(it) })
         } else {
             LxField(f.title ?: f.key, steps.text[f.key] ?: "", { steps = steps.typeText(it) }, singleLine = false)
         }
         Row(Modifier.fillMaxWidth().padding(top = lx.u(0.6f)), horizontalArrangement = Arrangement.spacedBy(lx.u(0.5f), Alignment.End)) {
+            if (steps.index > 0) LxButton(stringResource(R.string.back)) { steps = steps.back() }
             LxButton(stringResource(R.string.skip)) {
                 val s = steps.skip()
                 if (s.done) submit(s) else steps = s

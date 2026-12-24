@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.paneTitle
@@ -134,6 +135,8 @@ fun LatticeApp(app: AppState) {
     BackHandler(enabled = todoAlone && !ready && sheet == null) { todoAlone = false }
 
     Box(Modifier.fillMaxSize().lxBackdrop()) {
+      // Under a full-screen picture nothing else is there, for TalkBack neither.
+      Box(if (PictureView.open != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
         when {
             todoAlone && !ready && sheet == null -> TodoPage(app, emptyList(), onTurn = {})
             !paired -> LxStage(Modifier.stageInsets()) { FirstRunCard(app, Modifier.weight(1f)) }
@@ -174,6 +177,11 @@ fun LatticeApp(app: AppState) {
                 }
             }
         }
+
+      }
+
+        // A session's picture, full screen.
+        PictureLayer()
 
         // A lattice://pair link asks here, over everything; nothing is stored until the answer.
         PairAsk(app)
@@ -283,6 +291,7 @@ private fun Stage(
             sheet = sheetOpen,
             dialOut = dialOut,
             conversing = slots.conversation != null,
+            helper = slots.helper != null,
             deskView = slots.deskView != null,
         )
     )
@@ -291,6 +300,7 @@ private fun Stage(
             BackNav.Action.CloseSheet -> onCloseSheet()
             BackNav.Action.CloseDial -> dialCancel++
             BackNav.Action.LeaveConversation -> slots.conversation?.invoke()
+            BackNav.Action.LeaveHelper -> slots.helper?.invoke()
             BackNav.Action.LeaveDeskView -> slots.deskView?.invoke()
             BackNav.Action.ToList -> go(SessionLogic.LIST)
             BackNav.Action.Dialog, BackNav.Action.Exit -> {}

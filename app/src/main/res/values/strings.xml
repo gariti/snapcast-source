@@ -411,6 +411,8 @@
     <!-- 2.0: the stage of pages, the dial, sessions -->
     <string name="act_next_session">Next session</string>
     <string name="act_prev_session">Previous session</string>
+    <string name="question_rest">Getting the rest of it…</string>
+    <string name="question_cut">Not all of it is here. Allow it on the desk, or reject it.</string>
     <string name="allow_once">Allow once</string>
     <string name="all_sessions">sessions</string>
     <string name="always">Always</string>
@@ -495,9 +497,6 @@
     <string name="prompt_hint">Tell %1$s…</string>
     <string name="reject">Reject</string>
     <string name="reject_always">Never</string>
-    <string name="row_answered">answered · %1$s</string>
-    <string name="row_asks">asks · %1$s</string>
-    <string name="row_thought">thinking · %1$s</string>
     <string name="say_caption">Type or speak; it lands in “%1$s”</string>
     <string name="say_caption_front">Type or speak; it lands in the window in front</string>
     <string name="sect_control">control the desk</string>
@@ -528,7 +527,6 @@
     <string name="stop_agent_caption">Interrupt what it is writing now</string>
     <string name="stop_caption">Put it to sleep; it wakes when you open it</string>
     <string name="stop_session">Stop</string>
-    <string name="tool_calls">%1$d tool calls</string>
     <string name="not_desk_openable">That address can’t be opened on the desk.</string>
     <string name="window_verbs">Window actions</string>
     <!-- Todo (widget + page; OD lattice-phone-todo) -->
@@ -574,4 +572,80 @@
     <string name="todo_no_list">no list</string>
     <string name="todo_door_caption">%1$d open</string>
     <string name="todo_door_caption_none">your list on home-services</string>
+
+    <!-- The conversation, worded as the desk's card -->
+    <string name="copy">Copy</string>
+    <string name="copied">Copied.</string>
+    <string name="message">Message</string>
+    <string name="copy_message">Copy message</string>
+    <string name="share_message">Share message</string>
+    <string name="open_in_browser">Open in the browser</string>
+    <string name="brief_from">Asked by the main agent</string>
+    <string name="opened">open</string>
+    <string name="shut">closed</string>
+    <string name="step_running">running</string>
+    <string name="step_failed">failed</string>
+    <string name="step_nothing">Nothing to show.</string>
+    <string name="diff_out">removed:</string>
+    <string name="diff_in">added:</string>
+    <string name="helper">Helper</string>
+    <string name="helper_pane">Helper: %1$s</string>
+    <string name="open_helper">Show its work</string>
+    <string name="back_to_conversation">Back to the conversation</string>
+    <string name="long_command">A long command</string>
+    <string name="row_waits">Waits for your answer</string>
+    <string name="restart_agent">Restart</string>
+    <string name="plan_done">done</string>
+    <string name="plan_now">now</string>
+    <string name="plan_todo">to do</string>
+    <string name="n_new">↓ %1$d new</string>
+    <plurals name="new_below">
+        <item quantity="one">%1$d new message below. Go to it.</item>
+        <item quantity="other">%1$d new messages below. Go to the newest.</item>
+    </plurals>
+    <string name="back">Back</string>
+
+    <!-- A session's pictures (PictureViewer) -->
+    <string name="picture">Picture</string>
+    <string name="picture_of_n">Picture %1$d of %2$d</string>
+    <string name="picture_pane">Picture, full screen</string>
+    <string name="open_full_screen">Open full screen</string>
+    <string name="more_pictures">%1$d more</string>
+    <string name="picture_not_here">This picture did not arrive. Tap to try again.</string>
+    <string name="next_picture">Next picture</string>
+    <string name="previous_picture">Previous picture</string>
+    <string name="zoom_in">Zoom in</string>
+    <string name="zoom_out">Zoom out</string>
+    <string name="download">Download</string>
+    <string name="share">Share</string>
+    <string name="wallpaper">Wallpaper</string>
+    <string name="picture_loading">Getting the full picture…</string>
+    <string name="picture_loading_pct">Getting the full picture · %1$d %%</string>
+    <string name="picture_saved">Saved in Pictures/Lattice.</string>
+    <string name="picture_saved_already">Already in Pictures/Lattice.</string>
+    <string name="picture_save_failed">Could not save the picture.</string>
+    <string name="picture_share_failed">Could not share the picture.</string>
+    <string name="picture_desk_old">This is a small copy. The desk needs an update to send the full picture.</string>
+    <string name="picture_no_link">The full picture did not arrive: no answer from the desk.</string>
+    <string name="picture_gone">The desk no longer has the full picture.</string>
+    <string name="picture_unreadable">This phone cannot open the full picture.</string>
+    <string name="wallpaper_pane">The wallpaper as it will look</string>
+    <string name="wallpaper_how">Move and zoom the picture into place.</string>
+    <string name="wallpaper_set">Set wallpaper</string>
+    <string name="wallpaper_setting">Setting the wallpaper…</string>
+    <string name="wallpaper_where">Set wallpaper on</string>
+    <string name="wallpaper_home">Home screen</string>
+    <string name="wallpaper_lock">Lock screen</string>
+    <string name="wallpaper_both">Both</string>
+    <string name="wallpaper_set_home">Set on the home screen.</string>
+    <string name="wallpaper_set_lock">Set on the lock screen.</string>
+    <string name="wallpaper_set_both">Set on the home and lock screens.</string>
+    <string name="wallpaper_failed">Could not set the wallpaper.</string>
+    <string name="wallpaper_not_allowed">This phone does not let apps set the wallpaper.</string>
+    <string name="look_left">Look further left</string>
+    <string name="look_right">Look further right</string>
+    <string name="look_up">Look further up</string>
+    <string name="look_down">Look further down</string>
+    <string name="move_picture_up">Move up</string>
+    <string name="move_picture_down">Move down</string>
 </resources>

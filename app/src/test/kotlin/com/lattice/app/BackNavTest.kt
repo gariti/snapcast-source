@@ -33,6 +33,12 @@ class BackNavTest {
         assertEquals(Action.LeaveConversation, d(State(Page.Session, conversing = true)))
     }
 
+    @Test fun aHelpersViewGoesBackToTheConversation() {
+        assertEquals(Action.LeaveHelper, d(State(Page.Session, helper = true)))
+        assertEquals(Action.LeaveConversation, d(State(Page.Session, conversing = true, helper = true)))
+        assertEquals(Action.ToList, d(State(Page.Desk, helper = true)))
+    }
+
     @Test fun thenTheDesksTerminalOrWebView() {
         assertEquals(Action.LeaveDeskView, d(State(Page.Desk, deskView = true)))
     }

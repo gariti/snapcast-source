@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a share may hand out: the pictures kept in the private cache, one file at a time, read only. -->
+<paths>
+    <cache-path name="pictures" path="pictures/" />
+</paths>

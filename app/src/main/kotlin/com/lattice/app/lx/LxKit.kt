@@ -40,7 +40,14 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stop
@@ -91,6 +98,13 @@ fun symbol(name: String?): ImageVector? = when (name) {
     "settings" -> Icons.Outlined.Settings
     "check" -> Icons.Outlined.Check
     "schedule" -> Icons.Outlined.Schedule
+    "close" -> Icons.Outlined.Close
+    "download" -> Icons.Outlined.Download
+    "share" -> Icons.Outlined.Share
+    "wallpaper" -> Icons.Outlined.Wallpaper
+    "chevron_right" -> Icons.AutoMirrored.Outlined.KeyboardArrowRight
+    "expand_more" -> Icons.Outlined.KeyboardArrowDown
+    "arrow_downward" -> Icons.Outlined.ArrowDownward
     else -> null
 }
 
@@ -223,7 +237,7 @@ object LxOverlays {
 
 /** Counts this overlay in [LxOverlays] while [shown]. */
 @Composable
-private fun CountOverlay(shown: Boolean) {
+internal fun CountOverlay(shown: Boolean) {
     DisposableEffect(shown) {
         if (shown) LxOverlays.open++
         onDispose { if (shown) LxOverlays.open-- }

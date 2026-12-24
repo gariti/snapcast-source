@@ -781,6 +781,8 @@ class ControlChannelClient(
             "conv-invite",
             // Agent Sessions: sess out, sessr/sesse in (SessProtocol, Sessions).
             "sess",
+            // A session's pictures whole, not only previews (Pictures).
+            "sess-pic",
             // The desk's live theme: theme in (lx/ThemeStore). Nothing goes out.
             "theme",
         )

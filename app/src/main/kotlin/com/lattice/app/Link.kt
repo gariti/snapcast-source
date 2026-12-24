@@ -96,6 +96,10 @@ object Link {
     /** The desk offered `sess` on this link (it does only over the tailnet) and its bridge is up. */
     val sessAvailable: StateFlow<Boolean> = _sessAvailable.asStateFlow()
 
+    /** The desk can send a session's pictures whole (cap `sess-pic`), not only previews. */
+    fun wholePictures(): Boolean =
+        (_client.value?.state?.value as? ControlChannelClient.LinkState.Connected)?.caps?.contains(SessProtocol.CAP_PICTURE) == true
+
     private var collector: Job? = null
     private var sessJob: Job? = null
     @Volatile private var termSession: String? = null

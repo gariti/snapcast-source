@@ -13,6 +13,8 @@ package com.lattice.app
  */
 object SessProtocol {
     const val CAP = "sess"
+    /** The desk answers `picture`: a session's picture whole, in pieces. Without it only previews exist. */
+    const val CAP_PICTURE = "sess-pic"
 
     /** Largest `data` a `put` may carry. */
     const val PUT_MAX = 196_608
@@ -207,7 +209,12 @@ object SessProtocol {
         return on(id, "answerAsk", k, "key" to key, "answer" to answer)
     }
     fun body(id: Long, k: Key, item: Long) = on(id, "body", k, "item" to item)
-    fun image(id: Long, k: Key, item: Long, index: Int) = on(id, "image", k, "item" to item, "index" to index.toLong())
+    /** A preview; [edge] = its longest side in px (a desk without `sess-pic` ignores it and sends 512). */
+    fun image(id: Long, k: Key, item: Long, index: Int, edge: Int? = null) =
+        on(id, "image", k, "item" to item, "index" to index.toLong(), "edge" to edge?.toLong())
+    /** One piece of the original, from byte [offset]. Named by item and place, never by a path. */
+    fun picture(id: Long, k: Key, item: Long, index: Int, offset: Long) =
+        on(id, "picture", k, "item" to item, "index" to index.toLong(), "offset" to offset)
 
     // ---- replies (sessr) ------------------------------------------------------
 
@@ -236,6 +243,8 @@ object SessProtocol {
     data class MoreReply(val items: List<SeqItem>, val more: Boolean)
     data class BodyReply(val item: Item, val cut: Boolean)
     data class ImageReply(val mime: String, val data: ByteArray)
+    /** [size] = the whole file; [mime] only with the first piece. */
+    data class PictureReply(val size: Long, val offset: Long, val eof: Boolean, val mime: String?, val data: ByteArray)
 
     fun parseList(m: Map<String, Any?>) = ListReply(parseBrokers(m["brokers"]), m["voice"] as? Boolean ?: false)
 
@@ -270,6 +279,10 @@ object SessProtocol {
     }
     fun parseBody(m: Map<String, Any?>): BodyReply? = strMap(m["item"])?.let { BodyReply(Item(it), m["cut"] as? Boolean ?: false) }
     fun parseImage(m: Map<String, Any?>): ImageReply? = (m["data"] as? ByteArray)?.let { ImageReply(m["mime"] as? String ?: "image/jpeg", it) }
+
+    fun parsePicture(m: Map<String, Any?>): PictureReply? = (m["data"] as? ByteArray)?.let {
+        PictureReply(m["size"] as? Long ?: 0L, m["offset"] as? Long ?: 0L, m["eof"] as? Boolean ?: true, m["mime"] as? String, it)
+    }
 
     fun parseBrokers(v: Any?): List<Broker> = maps(v).map { br ->
         val b = br["b"] as? String ?: ""

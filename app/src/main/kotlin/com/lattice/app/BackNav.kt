@@ -14,15 +14,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
  *     stage's: the chain stands aside), then an open sheet;
  *  2. the dial, if it is out, rolls back in;
  *  3. a conversation ends;
- *  4. the Desk page leaves its terminal / web view (a web page with history
+ *  4. a helper's own view goes back to the conversation;
+ *  5. the Desk page leaves its terminal / web view (a web page with history
  *     goes back a page first);
- *  5. a session page, the Desk page or the Todo page turns to the session list;
- *  6. on the list itself Back is the system's: the app leaves.
+ *  6. a session page, the Desk page or the Todo page turns to the session list;
+ *  7. on the list itself Back is the system's: the app leaves.
  */
 object BackNav {
     enum class Page { Todo, Desk, List, Session }
 
-    enum class Action { Dialog, CloseSheet, CloseDial, LeaveConversation, LeaveDeskView, ToList, Exit }
+    enum class Action { Dialog, CloseSheet, CloseDial, LeaveConversation, LeaveHelper, LeaveDeskView, ToList, Exit }
 
     data class State(
         val page: Page,
@@ -30,6 +31,7 @@ object BackNav {
         val sheet: Boolean = false,
         val dialOut: Boolean = false,
         val conversing: Boolean = false,
+        val helper: Boolean = false,
         val deskView: Boolean = false,
     )
 
@@ -38,6 +40,7 @@ object BackNav {
         s.sheet -> Action.CloseSheet
         s.dialOut -> Action.CloseDial
         s.conversing && s.page == Page.Session -> Action.LeaveConversation
+        s.helper && s.page == Page.Session -> Action.LeaveHelper
         s.deskView && s.page == Page.Desk -> Action.LeaveDeskView
         s.page == Page.List -> Action.Exit
         else -> Action.ToList
@@ -56,11 +59,12 @@ object BackNav {
 
 /**
  * Where a page tells the stage's Back chain it has a mode Back leaves: the
- * session page's conversation, the Desk page's terminal / web view. Each is
+ * session page's conversation or the helper's view it shows, the Desk page's terminal / web view. Each is
  * the action that leaves it, or null.
  */
 class BackSlots {
     var conversation by mutableStateOf<(() -> Unit)?>(null)
+    var helper by mutableStateOf<(() -> Unit)?>(null)
     var deskView by mutableStateOf<(() -> Unit)?>(null)
 }
 

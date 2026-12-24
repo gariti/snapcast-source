@@ -52,7 +52,9 @@ class Sessions(
     sealed class Row {
         data class One(val seq: Long, val item: Item) : Row()
         data class ToolRun(val items: List<Pair<Long, Item>>) : Row() {
-            val count: Int get() = items.size
+            /** The steps alone: [items] may hold the thoughts between them. */
+            val steps: List<Pair<Long, Item>> get() = items.filter { it.second.kind == SessProtocol.Kind.Tool }
+            val count: Int get() = steps.size
             val firstSeq: Long get() = items.first().first
         }
     }
@@ -74,24 +76,8 @@ class Sessions(
         /** agent-ask questions waiting for a Yes / Later, oldest first. */
         val asks: List<SessProtocol.Ask> = emptyList(),
     ) {
-        /** Consecutive `tool` items fold into one [Row.ToolRun]; a run of one stays a [Row.One]. */
-        val rows: List<Row> get() {
-            val out = ArrayList<Row>(items.size)
-            var run = ArrayList<Pair<Long, Item>>()
-            fun flush() {
-                when (run.size) {
-                    0 -> {}
-                    1 -> out.add(Row.One(run[0].first, run[0].second))
-                    else -> out.add(Row.ToolRun(run))
-                }
-                run = ArrayList()
-            }
-            for (e in items) {
-                if (e.second.kind == SessProtocol.Kind.Tool) run.add(e) else { flush(); out.add(Row.One(e.first, e.second)) }
-            }
-            flush()
-            return out
-        }
+        /** The main conversation's rows ([Convo.rows]). */
+        val rows: List<Row> get() = Convo.rows(items)
     }
 
     private val transcripts = HashMap<Key, MutableStateFlow<Transcript>>()
@@ -125,6 +111,14 @@ class Sessions(
 
     private fun flow(k: Key) = transcripts.getOrPut(k) { MutableStateFlow(Transcript()) }
     private fun edit(k: Key, f: (Transcript) -> Transcript) { val fl = flow(k); fl.value = f(fl.value) }
+
+    /** Another pairing: nothing read from the last desk stays. */
+    fun forgetAll() = synchronized(this) {
+        for ((_, fl) in transcripts) fl.value = Transcript()
+        wanted.clear(); lastSeq.clear(); alias.clear(); drafts.clear(); lastPages = emptyList()
+        retry.clear(); _retrying.value = 0
+        _brokers.value = emptyList()
+    }
 
     // ---- link lifecycle --------------------------------------------------------
 
@@ -454,8 +448,12 @@ class Sessions(
         call({ SessProtocol.pills(it) }) { r -> cb(r, if (r.ok) SessProtocol.parsePills(r.raw) else null) }
     fun body(k: Key, seq: Long, cb: (Reply, SessProtocol.BodyReply?) -> Unit) =
         call({ SessProtocol.body(it, k, seq) }) { r -> cb(r, if (r.ok) SessProtocol.parseBody(r.raw) else null) }
-    fun image(k: Key, seq: Long, index: Int, cb: (Reply, SessProtocol.ImageReply?) -> Unit) =
-        call({ SessProtocol.image(it, k, seq, index) }) { r -> cb(r, if (r.ok) SessProtocol.parseImage(r.raw) else null) }
+    fun image(k: Key, seq: Long, index: Int, edge: Int? = null, cb: (Reply, SessProtocol.ImageReply?) -> Unit) =
+        call({ SessProtocol.image(it, k, seq, index, edge) }) { r -> cb(r, if (r.ok) SessProtocol.parseImage(r.raw) else null) }
+
+    /** One piece of an original picture ([SessProtocol.CAP_PICTURE]). */
+    fun picture(k: Key, seq: Long, index: Int, offset: Long, cb: (Reply, SessProtocol.PictureReply?) -> Unit) =
+        call({ SessProtocol.picture(it, k, seq, index, offset) }) { r -> cb(r, if (r.ok) SessProtocol.parsePicture(r.raw) else null) }
 
     // ---- drafts ---------------------------------------------------------------
 

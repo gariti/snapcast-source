@@ -30,6 +30,8 @@
          (DesktopAuthKey) whose signature the desktop accepts for sudo / polkit /
          unlock. BiometricPrompt needs this; the key itself is gated in hardware. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- A session's picture as the wallpaper (PictureOut). Normal permission, no prompt. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <application
         android:allowBackup="true"
@@ -204,5 +206,15 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- Share hands another app one picture to read, and nothing else. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/picture_paths" />
+        </provider>
     </application>
 </manifest>

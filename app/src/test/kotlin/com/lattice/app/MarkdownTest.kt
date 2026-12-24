@@ -52,4 +52,20 @@ class MarkdownTest {
     @Test fun plainWords() {
         assertEquals("a b c d", Markdown.plain(Markdown.inline("a **b** `c` [d](https://e.f)")))
     }
+
+    @Test fun italicsButNotFileNamesOrSums() {
+        assertEquals(listOf(Span.Text("a "), Span.Italic("quiet word"), Span.Text(" b")), Markdown.inline("a *quiet word* b"))
+        assertEquals(listOf(Span.Italic("x")), Markdown.inline("_x_"))
+        assertEquals(listOf(Span.Text("my_file_name and 2 * 3 * 4")), Markdown.inline("my_file_name and 2 * 3 * 4"))
+        assertEquals(listOf(Span.Bold("b")), Markdown.inline("**b**"))
+    }
+
+    @Test fun tables() {
+        val b = Markdown.parse("before\n| A | B |\n| --- | :-: |\n| 1 | `x|y` |\n| 2 \\| 3 |\n\nafter")
+        assertEquals(3, b.size)
+        val t = b[1] as Block.Table
+        assertEquals(listOf("A", "B"), t.head.map { Markdown.plain(it) })
+        assertEquals(listOf(listOf("1", "x|y"), listOf("2 | 3")), t.rows.map { r -> r.map { Markdown.plain(it) } })
+        assertEquals(1, Markdown.parse("a | b is not a table").size)
+    }
 }
