@@ -55,6 +55,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -462,42 +463,47 @@ private fun AskPanel(key: Key, seq: Long, item: Item, step: Pair<Long, Item>?, s
         // What it asks about is on the step; the desk sends a long one short, so
         // the rest is fetched, and nothing is allowed unseen.
         val linked by store.connected.collectAsState()
-        val about = step?.second ?: item
-        var got by remember(key, request) { mutableStateOf<Item?>(null) }
+        val parts = listOfNotNull(step, seq to item)
+        val got = remember(key, request) { mutableStateMapOf<Int, Item>() }
         var unseen by remember(key, request) { mutableStateOf(false) }
-        val full = got ?: about.takeIf { !it.cut }
-        val rowSeq by rememberUpdatedState(step?.first ?: seq)
-        if (question) LaunchedEffect(key, request, linked, full != null) {
-            if (full != null || !linked) return@LaunchedEffect
+        val whole = parts.mapIndexed { n, (_, it) -> got[n + 2 - parts.size] ?: it.takeIf { x -> !x.cut } }
+        val here by rememberUpdatedState(parts)
+        if (question) LaunchedEffect(key, request, linked, whole.all { it != null }) {
+            if (!linked) return@LaunchedEffect
             for (wait in Pictures.AGAIN) {
-                val r = suspendCancellableCoroutine<SessProtocol.BodyReply?> { c -> store.body(key, rowSeq) { _, r -> if (c.isActive) c.resume(r) } }
-                if (r != null && !r.cut) { got = r.item; unseen = false; break }
-                unseen = true
-                if (r != null) break
+                var retry = false
+                for ((n, p) in here.withIndex()) {
+                    val slot = n + 2 - here.size   // 0 the step, 1 the question
+                    if (!p.second.cut || slot in got) continue
+                    val r = suspendCancellableCoroutine<SessProtocol.BodyReply?> { c -> store.body(key, p.first) { _, r -> if (c.isActive) c.resume(r) } }
+                    if (r != null && !r.cut) got[slot] = r.item else { unseen = true; if (r == null) retry = true }
+                }
+                if (!retry) break
                 delay(wait)
             }
         }
         // The whole of what you are asked to allow: it scrolls, it is never cut.
-        val shown = full ?: about
-        val command = remember(shown, item) {
-            val head = item.title.trim()
-            listOf(
-                if (question && !Convo.fitsHeading(head)) head else "",   // the heading may cut it
-                if (question && shown.title.trim() != head) shown.title.trim() else "",
-                Convo.questionCommand(shown).let { c -> if (c == head) "" else c },
-            ).filter { it.isNotEmpty() }.joinToString("\n\n")
+        val shown = parts.mapIndexed { n, (_, it) -> whole[n] ?: it }
+        val head = item.title.ifBlank { item.text }.trim()
+        val command = remember(shown, head) {
+            if (!question) Convo.questionCommand(item) else (
+                (shown.map { it.title.trim() } + head).filter { it != head || !Convo.fitsHeading(it) } +   // the heading may cut it
+                    shown.map { Convo.questionCommand(it) }.filter { it != head }
+                ).filter { it.isNotEmpty() }.distinct().joinToString("\n\n")
         }
         if (command.isNotEmpty()) Box(
             Modifier.fillMaxWidth().padding(top = lx.u(0.4f)).heightIn(max = lx.u(11f)).clip(RoundedCornerShape(lx.radiusRow))
                 .background(lx.ink(0.06f)).verticalScroll(rememberScrollState()).padding(lx.u(0.6f)),
         ) { LxText(command, Type.data) }
-        // An edit the conversation shows only the start of.
-        val edits = remember(shown) { if (question) Convo.diffs(shown).map { d -> d.path to Convo.preview(d, 1000) } else emptyList() }
-        if (edits.size > 2 || edits.any { it.second.first.size > 10 }) Column(Modifier.padding(top = lx.u(0.4f)).heightIn(max = lx.u(11f)).verticalScroll(rememberScrollState())) {
+        // Every line an edit changes; one too long to draw is not allowed from here.
+        val edits = remember(shown) { if (question) shown.flatMap { Convo.diffs(it) }.map { d -> d.path to Convo.preview(d, 1000) } else emptyList() }
+        if (edits.isNotEmpty()) Column(Modifier.padding(top = lx.u(0.4f)).heightIn(max = lx.u(11f)).verticalScroll(rememberScrollState())) {
             for ((path, d) in edits) { if (path != null) LxText(path, Type.caption, lx.ink2); DiffBox(d.first, d.second) }
         }
-        if (question && full == null) {
-            if (unseen) LxStatus(stringResource(R.string.question_cut), StatusTone.Warn)
+        val tooLong = edits.any { it.second.second }
+        val allShown = whole.all { it != null } && !tooLong
+        if (question && !allShown) {
+            if (unseen || tooLong) LxStatus(stringResource(R.string.question_cut), StatusTone.Warn)
             else LxText(stringResource(R.string.question_rest), Type.caption, lx.ink2)
         }
         if (question) {
@@ -508,7 +514,7 @@ private fun AskPanel(key: Key, seq: Long, item: Item, step: Pair<Long, Item>?, s
             ) {
                 opts.forEachIndexed { i, o ->
                     val last = i == opts.size - 1
-                    LxButton(optionLabel(o), if (last && o.kind == "allow_once") ButtonKind.Primary else ButtonKind.Quiet, enabled = full != null || o.kind.startsWith("reject")) {
+                    LxButton(optionLabel(o), if (last && o.kind == "allow_once") ButtonKind.Primary else ButtonKind.Quiet, enabled = allShown || o.kind.startsWith("reject")) {
                         store.answer(key, request, o.id) { say(it) }
                     }
                 }
