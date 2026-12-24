@@ -464,22 +464,24 @@ private fun AskPanel(key: Key, seq: Long, item: Item, step: Pair<Long, Item>?, s
         // the rest is fetched, and nothing is allowed unseen.
         val linked by store.connected.collectAsState()
         val parts = listOfNotNull(step, seq to item)
-        // Fetched bodies, each under the very item it completes: a changed step is fetched anew.
-        val got = remember(key, request) { mutableStateMapOf<Item, Item>() }
+        // Fetched bodies, each under the very item (and seq) it completes: a changed step is fetched anew.
+        val got = remember(key, request) { mutableStateMapOf<Pair<Long, Item>, Item>() }
         var unseen by remember(key, request) { mutableStateOf(false) }
-        val whole = parts.map { (_, it) -> if (it.cut) got[it] else it }
+        val whole = parts.map { p -> if (p.second.cut) got[p] else p.second }
         // The question names a step that is not here (yet): what it asks is not known.
-        val astray = question && step == null && item.id?.startsWith("q-") == true && Convo.questionCommand(item).isEmpty() && Convo.diffs(item).isEmpty()
-        if (astray) LaunchedEffect(key, request, linked) { if (linked) store.loadMore(key) }
+        val astray = question && step == null && item.id?.startsWith("q-") == true
+        val older by remember(key) { store.transcript(key) }.collectAsState()
+        if (astray) LaunchedEffect(key, request, linked, older.items.size, older.loading) { if (linked && older.hasMore && !older.loading) store.loadMore(key) }
         if (question) LaunchedEffect(key, request, linked, parts) {
             if (!linked) return@LaunchedEffect
             unseen = false
             for (wait in Pictures.AGAIN) {
                 var retry = false
-                for ((n, it) in parts) {
-                    if (!it.cut || it in got) continue
+                for (p in parts) {
+                    val (n, it) = p
+                    if (!it.cut || p in got) continue
                     val r = suspendCancellableCoroutine<SessProtocol.BodyReply?> { c -> store.body(key, n) { _, r -> if (c.isActive) c.resume(r) } }
-                    if (r != null && !r.cut) got[it] = r.item else { unseen = true; if (r == null) retry = true }
+                    if (r != null && !r.cut && r.item.id == it.id) got[p] = r.item else { unseen = true; if (r == null) retry = true }
                 }
                 if (!retry) break
                 delay(wait)
