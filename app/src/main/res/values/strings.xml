@@ -504,6 +504,7 @@
     <string name="sect_windows">windows on the desk · %1$d</string>
     <string name="send">Send</string>
     <string name="sending_picture">sending the picture</string>
+    <string name="sess_no_repo">There is no project on this desk to start a session in.</string>
     <string name="sess_failed">The desk did not do that.</string>
     <!-- An agent-ask question on the session page: Later (left) · Yes (right). -->
     <string name="agent_asks">The agent asks</string>

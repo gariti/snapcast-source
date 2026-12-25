@@ -99,10 +99,8 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
         if (text.isNotEmpty() && pills == null) store.pills { r, p ->
             if (p != null) {
                 pills = p
-                repo = repo ?: p.last["repo"] ?: p.repos.firstOrNull()
-                host = host ?: p.last["host"] ?: p.hosts.firstOrNull { it.ok }?.id
-                harness = harness ?: p.last["harness"] ?: p.harnesses.firstOrNull()?.id
-                model = model ?: p.last["model"] ?: p.harnesses.firstOrNull { it.id == harness }?.model
+                val pick = SessionLogic.startPick(p, repo, host, harness, model)
+                repo = pick.repo; host = pick.host; harness = pick.harness; model = pick.model
             } else say(r)
         }
     }
@@ -112,6 +110,7 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
     fun start() {
         val p = pills ?: return
         val r0 = repo ?: return; val h = host ?: return; val hn = harness ?: return
+        if (r0.isEmpty()) { status = ctx.getString(R.string.sess_no_repo) to StatusTone.Warn; return }
         starting = true
         store.new(r0, h, hn, model ?: p.harnesses.firstOrNull { it.id == hn }?.model.orEmpty(), text.trim()) { r, k ->
             starting = false
@@ -146,7 +145,7 @@ fun ListPage(app: AppState, actions: List<CustomAccessibilityAction>, onTurn: (I
             if (text.isNotBlank() && pills != null) {
                 val p = pills!!
                 FlowRow(Modifier.fillMaxWidth().padding(bottom = lx.u(0.4f)), horizontalArrangement = Arrangement.spacedBy(lx.u(0.4f))) {
-                    LxChip(stringResource(R.string.pill_in, repo ?: "?"), on = picking == "repo") { picking = if (picking == "repo") null else "repo" }
+                    LxChip(stringResource(R.string.pill_in, repo?.ifEmpty { null } ?: "?"), on = picking == "repo") { picking = if (picking == "repo") null else "repo" }
                     LxChip(stringResource(R.string.pill_on, p.hosts.firstOrNull { it.id == host }?.label ?: host ?: "?"), on = picking == "host") { picking = if (picking == "host") null else "host" }
                     LxChip(stringResource(R.string.pill_with, listOfNotNull(harness, model).joinToString(" · ")), on = picking == "with") { picking = if (picking == "with") null else "with" }
                 }

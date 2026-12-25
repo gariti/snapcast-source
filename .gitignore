@@ -13,3 +13,5 @@ app/release/
 *.aab
 *.keystore
 .kotlin/
+# cargo output of a sibling repo built from this worktree
+target/

@@ -271,4 +271,29 @@ class SessionLogicTest {
         assertEquals(SessionLogic.Open.Wait, SessionLogic.open(req("b1/alpha", false, false), null, known, false))
         assertEquals(SessionLogic.Open.Nothing, SessionLogic.open(null, "s:b1/alpha", known, true))
     }
+
+    // ---- what the New session form starts on ----------------------------------
+
+    private fun pills(last: Map<String, String>, repos: List<String> = listOf("workspace", "notes")) = SessProtocol.Pills(
+        repos,
+        listOf(SessProtocol.Host("", "desk", true), SessProtocol.Host("v3", "v3", false)),
+        listOf(SessProtocol.Harness("codex", listOf("gpt"), "gpt"), SessProtocol.Harness("claude", listOf("opus", "haiku"), "opus")),
+        last,
+    )
+
+    @Test fun aFirstSessionStartsOnTheFirstRepoNotOnNothing() {
+        val none = mapOf("repo" to "", "host" to "", "harness" to "", "model" to "")
+        val want = SessionLogic.StartPick("workspace", "", "claude", "opus")
+        assertEquals(want, SessionLogic.startPick(pills(none), null, null, null, null))
+        assertEquals(want, SessionLogic.startPick(pills(emptyMap()), null, null, null, null))
+    }
+
+    @Test fun theLastPickIsKeptOnlyWhileItIsOffered() {
+        val last = mapOf("repo" to "notes", "host" to "", "harness" to "claude", "model" to "haiku")
+        assertEquals(SessionLogic.StartPick("notes", "", "claude", "haiku"), SessionLogic.startPick(pills(last), null, null, null, null))
+        val gone = mapOf("repo" to "deleted", "host" to "v3", "harness" to "pi", "model" to "old")
+        assertEquals(SessionLogic.StartPick("workspace", "", "claude", "opus"), SessionLogic.startPick(pills(gone), null, null, null, null))
+        assertEquals(SessionLogic.StartPick("workspace", "", "codex", "gpt"), SessionLogic.startPick(pills(last), "workspace", "", "codex", "gpt"))
+        assertEquals("", SessionLogic.startPick(pills(last, emptyList()), null, null, null, null).repo)
+    }
 }

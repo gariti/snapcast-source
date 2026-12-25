@@ -13,6 +13,27 @@ import com.lattice.app.SessProtocol.Session
  * a form's steps, the words for an age.
  */
 object SessionLogic {
+    /** What the New session form starts on. */
+    data class StartPick(val repo: String, val host: String, val harness: String, val model: String)
+
+    /**
+     * Each value is one the form offers: what this form already had, else what the
+     * desk used last, else the first. The desk's `last` is empty for a person who
+     * never started a session, and can name a repo that is gone; taken as it came,
+     * every Start was refused with "repo is missing" (2026-12-24). Host "" is this
+     * desk; an empty repo here means the desk has none.
+     */
+    fun startPick(p: SessProtocol.Pills, repo: String?, host: String?, harness: String?, model: String?): StartPick {
+        val r = listOf(repo, p.last["repo"]).firstOrNull { it in p.repos } ?: p.repos.firstOrNull().orEmpty()
+        val up = p.hosts.filter { it.ok }.map { it.id }
+        val h = listOf(host, p.last["host"]).firstOrNull { it in up } ?: up.firstOrNull().orEmpty()
+        val hn = listOf(harness, p.last["harness"], "claude").firstNotNullOfOrNull { id -> p.harnesses.firstOrNull { it.id == id } }
+            ?: p.harnesses.firstOrNull()
+        val offered = hn?.let { it.models + it.model }.orEmpty().filter { it.isNotEmpty() }
+        val m = listOf(model, p.last["model"], hn?.model).firstOrNull { it in offered } ?: offered.firstOrNull().orEmpty()
+        return StartPick(r, h, hn?.id.orEmpty(), m)
+    }
+
 
     // ---- the bottom band --------------------------------------------------------
 
