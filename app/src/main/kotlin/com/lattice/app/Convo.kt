@@ -290,6 +290,12 @@ object Convo {
         else (0 until it.images).map { i -> Pic(picId(seq, it), i, it.text.trim(), (it.raw["at"] as? Long) ?: 0L) }
     }
 
+    /** The gallery: the picture you chose in each question that offered several, oldest first. */
+    fun chosen(items: List<Pair<Long, Item>>): List<Pic> = items.mapNotNull { (seq, it) ->
+        val n = if (it.isPick) it.answered?.toIntOrNull() else null
+        if (n == null || n !in 1..it.images) null else Pic(picId(seq, it), n - 1, it.title.trim(), (it.raw["at"] as? Long) ?: 0L)
+    }
+
     /** The seq an item lives under NOW (a replaced item gets a new one). */
     fun seqOf(items: List<Pair<Long, Item>>, id: String): Long? =
         id.removePrefix("seq:").takeIf { id.startsWith("seq:") }?.toLongOrNull() ?: items.lastOrNull { it.second.id == id }?.first

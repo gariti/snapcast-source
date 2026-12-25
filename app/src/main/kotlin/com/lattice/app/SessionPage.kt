@@ -208,6 +208,7 @@ fun SessionPage(
 
     // ── session menu ────────────────────────────────────────────────────
     var menu by remember { mutableStateOf(false) }
+    val chosen = remember(t.items) { Convo.chosen(t.items).size }
     var modelMenu by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
@@ -357,6 +358,8 @@ fun SessionPage(
         items = listOfNotNull(
             MenuItem(stringResource(R.string.menu_model), model.ifBlank { null }) { modelMenu = true },
             if (modes.isNotEmpty()) MenuItem(stringResource(R.string.menu_mode), modes.firstOrNull { it.first == mode }?.second ?: mode.ifBlank { null }) { modeMenu = true } else null,
+            // Older messages, not here yet, may hold one: the gallery fetches them.
+            if (chosen > 0 || t.hasMore) MenuItem(stringResource(R.string.gallery), if (chosen > 0 && !t.hasMore) stringResource(R.string.gallery_caption, chosen) else null) { Gallery.open = key } else null,
             if (state == "writing") MenuItem(stringResource(R.string.stop_agent), stringResource(R.string.stop_agent_caption)) { store.interrupt(key) { say(it) } } else null,
             MenuItem(stringResource(R.string.end_session), stringResource(R.string.end_caption), danger = true) { asking = true },
         ),

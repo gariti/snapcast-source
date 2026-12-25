@@ -107,8 +107,8 @@ import kotlin.math.hypot
  * setting a wallpaper changes the system's colours, which restarts it.
  */
 object PictureView {
-    /** [helper]: the helper's own view it was opened from; [pic] = [Pic.key]. */
-    data class Open(val key: Key, val helper: String?, val pic: String)
+    /** [helper]: the helper's own view it was opened from; [pic] = [Pic.key]; [chosen]: from the gallery, which it stays in. */
+    data class Open(val key: Key, val helper: String?, val pic: String, val chosen: Boolean = false)
 
     var open by mutableStateOf<Open?>(null)
         private set
@@ -122,7 +122,7 @@ object PictureView {
     /** Finishes a press even when the activity is restarted under it. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    fun show(key: Key, helper: String?, pic: Pic) { note = null; placing = null; open = Open(key, helper, pic.key) }
+    fun show(key: Key, helper: String?, pic: Pic, chosen: Boolean = false) { note = null; placing = null; open = Open(key, helper, pic.key, chosen) }
     fun turnedTo(pic: Pic) { open?.let { if (it.pic != pic.key) { open = it.copy(pic = pic.key); note = null } } }
     fun close() { open = null; placing = null; note = null }
 }
@@ -149,9 +149,9 @@ private fun Viewer(o: PictureView.Open) {
     val store = Link.sessions
     val t by remember(o.key) { store.transcript(o.key) }.collectAsState()
     val linked by store.connected.collectAsState()
-    val found = remember(t.items, o.helper) { Convo.pictures(t.items, o.helper) }
+    val found = remember(t.items, o.helper, o.chosen) { if (o.chosen) Convo.chosen(t.items) else Convo.pictures(t.items, o.helper) }
     // A replay starts from an empty conversation: what was here stays until it is truly gone.
-    var pics by remember(o.key, o.helper) { mutableStateOf(found) }
+    var pics by remember(o.key, o.helper, o.chosen) { mutableStateOf(found) }
     if (found.isNotEmpty() && found != pics) pics = found
     LaunchedEffect(found.isEmpty(), t.attached) { if (found.isEmpty() && (t.attached || pics.isEmpty())) { delay(3000); PictureView.close() } }
     if (pics.isEmpty()) return

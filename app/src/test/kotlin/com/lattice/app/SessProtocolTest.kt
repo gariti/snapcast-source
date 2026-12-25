@@ -200,4 +200,15 @@ class SessProtocolTest {
         assertEquals(false, q(1L, opts).isPick)
         assertEquals(false, q(1L, listOf(opt("a", "allow_once"), opt("r", "reject_once"))).isPick)
     }
+
+    @Test
+    fun theGalleryHoldsOnlyWhatWasChosen() {
+        fun opt(id: String, kind: String) = mapOf("id" to id, "name" to id, "kind" to kind)
+        val opts = listOf(opt("1", "picture"), opt("2", "picture"), opt("none", "picture_none"))
+        fun q(id: String, answered: String?) = SessProtocol.Item(mapOf("kind" to "question", "id" to id, "title" to "Which $id?", "images" to 2L, "options" to opts, "answered" to answered))
+        val shown = SessProtocol.Item(mapOf("kind" to "agent", "id" to "a", "text" to "Look", "images" to 1L))
+        val got = Convo.chosen(listOf(1L to q("x", "2"), 2L to shown, 3L to q("y", "none"), 4L to q("z", null), 5L to q("w", "cancelled"), 6L to q("v", "1")))
+        assertEquals(listOf("x#1", "v#0"), got.map { it.key })
+        assertEquals("Which x?", got[0].caption)
+    }
 }

@@ -180,7 +180,8 @@ fun LatticeApp(app: AppState) {
 
       }
 
-        // A session's picture, full screen.
+        // The pictures chosen in a session, and one of them (or any) full screen.
+        GalleryLayer()
         PictureLayer()
 
         // A lattice://pair link asks here, over everything; nothing is stored until the answer.

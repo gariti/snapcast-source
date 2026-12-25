@@ -608,6 +608,10 @@
 
     <!-- A session's pictures (PictureViewer) -->
     <string name="picture">Picture</string>
+    <string name="gallery">Gallery</string>
+    <string name="gallery_caption">%1$d you chose</string>
+    <string name="gallery_none">Nothing chosen yet. When an agent shows you several pictures, the one you choose is kept here.</string>
+    <string name="gallery_older">Looking further back…</string>
     <string name="pick_view">View</string>
     <string name="pick_choose">Choose %1$s</string>
     <string name="pick_not_here">Did not arrive</string>
