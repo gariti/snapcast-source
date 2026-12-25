@@ -529,24 +529,31 @@ private fun MessagePictures(sc: RowScene, seq: Long, it: Item) {
     }
 }
 
+/** The preview of [p], fetched when it is not here yet, and whether that failed. */
 @Composable
-private fun MessagePicture(sc: RowScene, p: Pic, n: Int) {
-    val lx = LxTheme.current
+fun rememberPreview(key: SessProtocol.Key, p: Pic): Pair<ImageBitmap?, Boolean> {
     val ctx = LocalContext.current
     val linked by Link.sessions.connected.collectAsState()
-    var bmp by remember(sc.key, p.key) { mutableStateOf<ImageBitmap?>(Pictures.cached(sc.key, p)) }
-    var failed by remember(sc.key, p.key) { mutableStateOf(false) }
+    var bmp by remember(key, p.key) { mutableStateOf<ImageBitmap?>(Pictures.cached(key, p)) }
+    var failed by remember(key, p.key) { mutableStateOf(false) }
     // Again when the link is back, and after a look full screen (which may have fetched it).
-    LaunchedEffect(sc.key, p.key, linked, PictureView.open == null) {
+    LaunchedEffect(key, p.key, linked, PictureView.open == null) {
         if (bmp != null || !linked) return@LaunchedEffect
         failed = false
         for (wait in Pictures.AGAIN) {
-            bmp = Pictures.preview(ctx, sc.key, p)
+            bmp = Pictures.preview(ctx, key, p)
             failed = bmp == null
             if (!failed) break
             delay(wait)
         }
     }
+    return bmp to failed
+}
+
+@Composable
+private fun MessagePicture(sc: RowScene, p: Pic, n: Int) {
+    val lx = LxTheme.current
+    val (bmp, failed) = rememberPreview(sc.key, p)
     val desc = if (n > 1) stringResource(R.string.picture_of_n, p.index + 1, n) else stringResource(R.string.picture)
     // Its own shape, known or not yet; a tall one stops at about half a screen, a tiny one is not blown up.
     val shape = bmp?.let { it.width.toFloat() / it.height } ?: Pictures.shape(sc.key, p) ?: (4f / 3f)

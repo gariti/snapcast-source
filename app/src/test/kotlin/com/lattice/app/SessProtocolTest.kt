@@ -189,4 +189,15 @@ class SessProtocolTest {
         assertEquals(mapOf("t" to "conv", "op" to "start", "b" to "v3", "s" to "nightly"), ConvProtocol.startFrame(null, b = "v3", s = "nightly"))
         assertEquals(mapOf("t" to "conv", "op" to "start", "mode" to "handsfree", "b" to "", "s" to "x"), ConvProtocol.startFrame(null, true, s = "x"))
     }
+
+    @Test
+    fun aPictureChoiceIsAQuestionWithAPicturePerOption() {
+        fun opt(id: String, kind: String) = mapOf("id" to id, "name" to id, "kind" to kind)
+        val opts = listOf(opt("1", "picture"), opt("2", "picture"), opt("none", "picture_none"))
+        fun q(images: Any?, options: List<Any?>) = SessProtocol.Item(mapOf("kind" to "question", "images" to images, "options" to options))
+        assertEquals(true, q(2L, opts).isPick)
+        assertEquals(false, q(null, opts).isPick)
+        assertEquals(false, q(1L, opts).isPick)
+        assertEquals(false, q(1L, listOf(opt("a", "allow_once"), opt("r", "reject_once"))).isPick)
+    }
 }

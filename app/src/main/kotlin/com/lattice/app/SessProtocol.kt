@@ -144,6 +144,9 @@ object SessProtocol {
         val options: List<QuestionOption> get() = maps(raw["options"]).map {
             QuestionOption(it["id"] as? String ?: "", it["name"] as? String ?: "", it["kind"] as? String ?: "")
         }
+        /** Pictures to choose among (the broker's `pick`): option n is picture n, and the last is none of them. */
+        val isPick: Boolean get() = kind == Kind.Question && images > 0 && options.size == images + 1 &&
+            options.dropLast(1).all { it.kind == "picture" } && options.last().kind == "picture_none"
         val entries: List<PlanEntry> get() = maps(raw["entries"]).map {
             PlanEntry(it["text"] as? String ?: "", it["status"] as? String ?: "pending")
         }

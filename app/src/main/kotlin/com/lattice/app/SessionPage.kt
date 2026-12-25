@@ -5,6 +5,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.border
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -454,6 +458,7 @@ private fun AskPanel(key: Key, seq: Long, item: Item, step: Pair<Long, Item>?, s
     val lx = LxTheme.current
     val store = Link.sessions
     val request = (item.raw["request"] as? String) ?: item.id ?: seq.toString()
+    if (item.isPick) { PickPanel(key, seq, request, item, say); return }
     Column(Modifier.fillMaxWidth().padding(top = lx.u(0.5f))) {
         LxText(item.title.ifBlank { item.text }, Type.heading, maxLines = 4)
         val question = item.kind == SessProtocol.Kind.Question
@@ -565,6 +570,55 @@ private fun AgentAsks(sk: Key, asks: List<SessProtocol.Ask>, say: (SessProtocol.
                     LxButton(stringResource(R.string.ask_yes), ButtonKind.Primary, icon = symbol("check"), enabled = !busy) { answer("yes") }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Pictures to choose among: side by side, a tap chooses one, View shows it
+ * full screen, Choose answers. Nothing is answered by a tap on a picture.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PickPanel(key: Key, seq: Long, request: String, item: Item, say: (SessProtocol.Reply) -> Unit) {
+    val lx = LxTheme.current
+    val pics = remember(item) { Convo.pictures(listOf(seq to item), item.parent) }
+    var at by remember(key, request) { mutableStateOf(0) }
+    val chosen = item.options[at.coerceIn(0, pics.lastIndex)]
+    Column(Modifier.fillMaxWidth().padding(top = lx.u(0.5f))) {
+        LxText(item.title, Type.heading, maxLines = 4)
+        Row(
+            Modifier.fillMaxWidth().padding(top = lx.u(0.5f)).horizontalScroll(rememberScrollState()).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(lx.u(0.6f)),
+        ) {
+            pics.forEachIndexed { i, p ->
+                val (bmp, failed) = rememberPreview(key, p)
+                val shape = bmp?.let { it.width.toFloat() / it.height } ?: Pictures.shape(key, p) ?: (4f / 3f)
+                val tall = minOf(lx.u(12f), lx.u(17f) / shape)
+                Column(
+                    Modifier.width(tall * shape).selectable(at == i, role = Role.RadioButton) { at = i },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth().height(tall).clip(RoundedCornerShape(lx.radiusRow)).background(lx.ink(0.08f))
+                            .border(if (at == i) 3.dp else lx.hairline, if (at == i) lx.roles.accent else lx.ink(0.16f), RoundedCornerShape(lx.radiusRow))
+                            .padding(5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (bmp != null) Image(bmp, null, contentScale = ContentScale.Fit, modifier = Modifier.matchParentSize())
+                        else LxText(stringResource(if (failed) R.string.pick_not_here else R.string.loading), Type.caption, lx.ink2)
+                    }
+                    LxText(item.options[i].name, Type.caption, if (at == i) lx.roles.ink else lx.ink2, maxLines = 1)
+                }
+            }
+        }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = lx.u(0.6f)),
+            horizontalArrangement = Arrangement.spacedBy(lx.u(0.5f), Alignment.End), verticalArrangement = Arrangement.spacedBy(lx.u(0.4f)),
+        ) {
+            LxButton(item.options.last().name) { Link.sessions.answer(key, request, item.options.last().id) { say(it) } }
+            LxButton(stringResource(R.string.pick_view)) { PictureView.show(key, item.parent, pics[at]) }
+            LxButton(stringResource(R.string.pick_choose, chosen.name), ButtonKind.Primary) { Link.sessions.answer(key, request, chosen.id) { say(it) } }
         }
     }
 }

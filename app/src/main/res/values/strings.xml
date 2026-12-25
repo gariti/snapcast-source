@@ -608,6 +608,9 @@
 
     <!-- A session's pictures (PictureViewer) -->
     <string name="picture">Picture</string>
+    <string name="pick_view">View</string>
+    <string name="pick_choose">Choose %1$s</string>
+    <string name="pick_not_here">Did not arrive</string>
     <string name="picture_of_n">Picture %1$d of %2$d</string>
     <string name="picture_pane">Picture, full screen</string>
     <string name="open_full_screen">Open full screen</string>
