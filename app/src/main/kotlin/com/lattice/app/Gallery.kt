@@ -5,10 +5,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,7 @@ fun GalleryLayer() {
     BackHandler(enabled = open != null) { Gallery.open = null }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GalleryPage(key: Key) {
     val lx = LxTheme.current
@@ -98,7 +100,10 @@ private fun GalleryPage(key: Key) {
                 val round = RoundedCornerShape(lx.radiusRow)
                 val name = p.caption.ifBlank { stringResource(R.string.picture) }
                 Column(
-                    Modifier.clickable(role = Role.Image, onClickLabel = stringResource(R.string.open_full_screen)) { PictureView.show(key, null, p, chosen = true) }
+                    Modifier.combinedClickable(
+                        role = Role.Image, onClickLabel = stringResource(R.string.open_full_screen),
+                        onLongClickLabel = stringResource(R.string.picture_hold), onLongClick = { PictureHold.held = key to p },
+                    ) { PictureView.show(key, null, p, chosen = true) }
                         .semantics(mergeDescendants = true) { contentDescription = name },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

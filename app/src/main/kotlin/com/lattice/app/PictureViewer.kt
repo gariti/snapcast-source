@@ -1,6 +1,7 @@
 package com.lattice.app
 
 import android.content.Context
+import android.widget.Toast
 import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
 import android.view.Display
@@ -269,13 +270,7 @@ private fun Bottom(key: Key, pic: Pic) {
             horizontalArrangement = Arrangement.spacedBy(lx.u(0.5f), Alignment.End), verticalArrangement = Arrangement.spacedBy(lx.u(0.4f)),
         ) {
             LxButton(stringResource(R.string.download), icon = symbol("download")) {
-                withOriginal { o ->
-                    when (PictureOut.download(ctx.applicationContext, o)) {
-                        PictureOut.Saved.New -> ctx.getString(R.string.picture_saved) to StatusTone.Ok
-                        PictureOut.Saved.Already -> ctx.getString(R.string.picture_saved_already) to StatusTone.Ok
-                        PictureOut.Saved.Failed -> ctx.getString(R.string.picture_save_failed) to StatusTone.Error
-                    }
-                }
+                withOriginal { o -> saveWords(ctx.applicationContext, o) }
             }
             LxButton(stringResource(R.string.share), icon = symbol("share")) {
                 withOriginal { o -> if (PictureOut.share(ctx, o)) null else ctx.getString(R.string.picture_share_failed) to StatusTone.Error }
@@ -286,6 +281,58 @@ private fun Bottom(key: Key, pic: Pic) {
             }
         }
     }
+}
+
+private suspend fun saveWords(ctx: Context, o: Original.Ready): Pair<String, StatusTone> = when (PictureOut.download(ctx, o)) {
+    PictureOut.Saved.New -> ctx.getString(R.string.picture_saved) to StatusTone.Ok
+    PictureOut.Saved.Already -> ctx.getString(R.string.picture_saved_already) to StatusTone.Ok
+    PictureOut.Saved.Failed -> ctx.getString(R.string.picture_save_failed) to StatusTone.Error
+}
+
+/** The picture being held, in a conversation or the gallery: [PictureMenu] asks what to do with it. */
+object PictureHold {
+    var held by mutableStateOf<Pair<Key, Pic>?>(null)
+}
+
+/**
+ * What holding a picture offers, without opening it: Download and Share, the
+ * full picture either way. The words come as a toast: whatever is on screen by
+ * then has no line for them.
+ */
+@Composable
+fun PictureMenu() {
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext
+    fun say(words: String) = Toast.makeText(app, words, Toast.LENGTH_LONG).show()
+    fun take(what: Pair<Key, Pic>, run: suspend (Original.Ready) -> String?) {
+        if (PictureView.busy) return
+        PictureView.busy = true
+        PictureView.scope.launch {
+            val slow = launch { delay(700); say(app.getString(R.string.picture_loading)) }
+            try {
+                val o = Pictures.await(app, what.first, what.second)
+                slow.cancel()
+                when (o) {
+                    is Original.Ready -> run(o)
+                    is Original.Failed -> whyText(app, o.why).first
+                    else -> null
+                }?.let { say(it) }
+            } finally { slow.cancel(); PictureView.busy = false }
+        }
+    }
+    val held = PictureHold.held
+    var last by remember { mutableStateOf(held) }
+    if (held != null) last = held
+    LxMenu(
+        shown = held != null, title = stringResource(R.string.picture),
+        items = last?.let { what ->
+            listOf(
+                MenuItem(stringResource(R.string.download)) { take(what) { saveWords(app, it).first } },
+                MenuItem(stringResource(R.string.share)) { take(what) { if (PictureOut.share(ctx, it)) null else app.getString(R.string.picture_share_failed) } },
+            )
+        }.orEmpty(),
+        onDismiss = { PictureHold.held = null },
+    )
 }
 
 private fun whyText(ctx: Context, w: Why): Pair<String, StatusTone> = when (w) {

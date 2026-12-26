@@ -9,6 +9,7 @@ import android.os.Build
 import android.util.Log
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import com.lattice.app.lx.symbol
 import androidx.compose.foundation.layout.size
@@ -16,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -550,6 +552,7 @@ fun rememberPreview(key: SessProtocol.Key, p: Pic): Pair<ImageBitmap?, Boolean> 
     return bmp to failed
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessagePicture(sc: RowScene, p: Pic, n: Int) {
     val lx = LxTheme.current
@@ -562,7 +565,10 @@ private fun MessagePicture(sc: RowScene, p: Pic, n: Int) {
     Box(
         Modifier.widthIn(max = widest).fillMaxWidth().aspectRatio(shape)
             .clip(RoundedCornerShape(lx.radiusRow)).background(lx.ink(0.08f))
-            .clickable(role = Role.Image, onClickLabel = stringResource(R.string.open_full_screen)) { PictureView.show(sc.key, sc.helper, p) }
+            .combinedClickable(
+                role = Role.Image, onClickLabel = stringResource(R.string.open_full_screen),
+                onLongClickLabel = stringResource(R.string.picture_hold), onLongClick = { PictureHold.held = sc.key to p },
+            ) { PictureView.show(sc.key, sc.helper, p) }
             .semantics { contentDescription = desc },
         contentAlignment = Alignment.Center,
     ) {

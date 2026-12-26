@@ -624,6 +624,7 @@
     <string name="previous_picture">Previous picture</string>
     <string name="zoom_in">Zoom in</string>
     <string name="zoom_out">Zoom out</string>
+    <string name="picture_hold">Download or share</string>
     <string name="download">Download</string>
     <string name="share">Share</string>
     <string name="wallpaper">Wallpaper</string>

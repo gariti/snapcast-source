@@ -182,6 +182,7 @@ fun LatticeApp(app: AppState) {
 
         // The pictures chosen in a session, and one of them (or any) full screen.
         GalleryLayer()
+        PictureMenu()
         PictureLayer()
 
         // A lattice://pair link asks here, over everything; nothing is stored until the answer.
