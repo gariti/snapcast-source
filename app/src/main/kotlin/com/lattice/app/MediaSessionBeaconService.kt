@@ -120,6 +120,8 @@ class MediaSessionBeaconService : LifecycleService() {
                 // Conversation mode: push-to-talk out, the spoken reply in.
                 Conversation.attach(this, it, lifecycleScope)
                 AudioRouteMonitor.attach(this, it, lifecycleScope)
+                // The desk's visualizer: the bands of what plays here.
+                PhoneSpectrum.attach(this, it, lifecycleScope)
             }
         }
 

@@ -127,6 +127,9 @@ class ControlChannelClient(
     @Volatile
     private var lastGood: String? = null
 
+    /** The desk address that answered; null before the first link. */
+    val linkedHost: String? get() = lastGood
+
     sealed class LinkState {
         data object Disconnected : LinkState()
         data object Connecting : LinkState()
@@ -581,8 +584,14 @@ class ControlChannelClient(
                         // The music desk steers the player, never the capture.
                         mediaOnly && (cmd == CMD_PAUSE_CAPTURE || cmd == CMD_RESUME_CAPTURE) ->
                             Log.i(TAG, "music desk: capture cmd $cmd ignored")
-                        cmd == CMD_PAUSE_CAPTURE -> AudioCaptureService.setPaused(true)
-                        cmd == CMD_RESUME_CAPTURE -> AudioCaptureService.setPaused(false)
+                        cmd == CMD_PAUSE_CAPTURE -> {
+                            AudioCaptureService.setPaused(true)
+                            PhoneSpectrum.drop()
+                        }
+                        cmd == CMD_RESUME_CAPTURE -> {
+                            AudioCaptureService.setPaused(false)
+                            PhoneSpectrum.want()
+                        }
                         else -> MediaSessionListener.applyCommand(cmd, arg)
                     }
                 }
