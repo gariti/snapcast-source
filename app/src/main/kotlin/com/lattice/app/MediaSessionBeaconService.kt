@@ -315,7 +315,7 @@ class MediaSessionBeaconService : LifecycleService() {
         fun restart(context: Context, why: String) {
             stop(context)
             // Another pairing, or none: the last one's pictures go.
-            kotlin.concurrent.thread(name = "pictures-check") { Pictures.check(context.applicationContext) }
+            kotlin.concurrent.thread(name = "pictures-check") { Pictures.check(context.applicationContext); FileCache.check(context.applicationContext) }
             ensure(context, why)
         }
 

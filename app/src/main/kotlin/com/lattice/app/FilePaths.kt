@@ -2,9 +2,6 @@ package com.lattice.app
 
 /** Names and addresses for the Files card: pure, so they are tested. */
 object FilePaths {
-    /** The made-up origin mockup pages are served from. `.invalid` never resolves. */
-    const val HOST = "files.invalid"
-
     fun join(dir: String, name: String) = if (dir.isEmpty()) name else "$dir/$name"
 
     fun parent(path: String) = path.substringBeforeLast('/', "")
@@ -12,13 +9,17 @@ object FilePaths {
     /**
      * The path below the root that a page request names, or null when it is not
      * ours to serve. [segments] are the URL's decoded path segments: the first is
-     * the root.
+     * the root. A page gets ITS OWN FOLDER and below (a page at the top of a
+     * root gets only itself): what a script could somehow send away is only
+     * what came with it.
      */
-    fun requested(root: String, scheme: String?, host: String?, segments: List<String>): String? {
-        if (scheme != "https" || host != HOST || segments.firstOrNull() != root) return null
+    fun requested(page: String, root: String, host: String, scheme: String?, asked: String?, segments: List<String>): String? {
+        if (scheme != "https" || asked != host || segments.firstOrNull() != root) return null
         val rest = segments.drop(1).filter { it.isNotEmpty() }
         if (rest.isEmpty() || rest.any { it == "." || it == ".." || '/' in it }) return null
-        return rest.joinToString("/")
+        val path = rest.joinToString("/")
+        val folder = parent(page)
+        return path.takeIf { if (folder.isEmpty()) it == page else it.startsWith("$folder/") }
     }
 
     private val MIME = mapOf(

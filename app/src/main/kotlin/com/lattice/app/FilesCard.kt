@@ -18,6 +18,8 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +51,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lattice.app.lx.LxButton
 import com.lattice.app.lx.LxCard
 import com.lattice.app.lx.LxEmptyState
@@ -59,10 +65,14 @@ import com.lattice.app.lx.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.util.UUID
 
 private const val TAG = "Files"
 private const val TEXT_LIMIT = 1L * 1024 * 1024
@@ -93,12 +103,19 @@ fun FilesCard(onPair: () -> Unit) {
     val f = file
     val title = f ?: r?.let { if (dir.isEmpty()) it else dir.substringAfterLast('/') } ?: stringResource(R.string.files_title)
     when {
-        !can -> LxCard(
+        // An open file stays open across a short drop; the listing does not.
+        !can && f == null -> LxCard(
             Modifier.fillMaxSize(),
             top = { LxText(stringResource(R.string.files_title), Type.title) },
             bottom = { LxButton(stringResource(R.string.pairing_title), onClick = onPair) },
         ) {
-            LxEmptyState(headline = stringResource(R.string.files_need_pair), footnote = stringResource(R.string.files_need_pair_body))
+            val client by Link.client.collectAsState()
+            val proto = (client?.state?.collectAsState()?.value as? ControlChannelClient.LinkState.Connected)?.proto
+            when {
+                proto == null -> LxEmptyState(headline = stringResource(R.string.not_linked))
+                proto < 3 -> LxEmptyState(headline = stringResource(R.string.files_need_pair), footnote = stringResource(R.string.files_need_pair_body))
+                else -> LxEmptyState(headline = stringResource(R.string.files_unavailable), footnote = stringResource(R.string.sess_need_tailnet_body))
+            }
         }
         r != null && f != null -> FileView(r, FilePaths.join(dir, f), f)
         else -> Listing(
@@ -140,38 +157,41 @@ private fun Listing(
             { LxButton(stringResource(R.string.files_retry), onClick = onRetry) }
         } else null,
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        LazyColumn(Modifier.fillMaxWidth()) {
             val shown = if (root == null) roots else entries
             when {
-                error != null -> LxStatus(error!!, StatusTone.Error)
-                shown == null -> LxStatus(stringResource(R.string.files_waiting))
-                shown.isEmpty() -> LxStatus(stringResource(R.string.files_empty))
-                root == null -> for (name in roots.orEmpty()) LxRow(name, icon = Icons.Outlined.Folder, chevron = true) { onRoot(name) }
-                else -> for (e in entries.orEmpty()) LxRow(
-                    e.name,
-                    meta = if (e.dir) null else FilePaths.size(e.size),
-                    icon = if (e.dir) Icons.Outlined.Folder else Icons.Outlined.Description,
-                    chevron = e.dir,
-                ) { onEntry(e) }
+                error != null -> item { LxStatus(error!!, StatusTone.Error) }
+                shown == null -> item { LxStatus(stringResource(R.string.files_waiting)) }
+                shown.isEmpty() -> item { LxStatus(stringResource(R.string.files_empty)) }
+                root == null -> items(roots.orEmpty()) { name -> LxRow(name, icon = Icons.Outlined.Folder, chevron = true) { onRoot(name) } }
+                else -> items(entries.orEmpty()) { e ->
+                    LxRow(
+                        e.name,
+                        meta = if (e.dir) null else FilePaths.size(e.size),
+                        icon = if (e.dir) Icons.Outlined.Folder else Icons.Outlined.Description,
+                        chevron = e.dir,
+                    ) { onEntry(e) }
+                }
             }
-            if (more) LxStatus(stringResource(R.string.files_more), StatusTone.Warn)
+            if (more) item { LxStatus(stringResource(R.string.files_more), StatusTone.Warn) }
         }
     }
 }
 
-/** A private copy for viewing and sharing. One folder per file so the name survives. */
-private suspend fun fetch(ctx: Context, root: String, path: String, name: String): File {
-    val dir = File(ctx.cacheDir, "files/" + Integer.toHexString("$root/$path".hashCode()))
-    return withContext(Dispatchers.IO) {
-        dir.mkdirs()
-        val part = File(dir, "part")
-        try {
-            part.outputStream().use { Link.files.read(root, path, it) }
-        } catch (e: Exception) {
-            part.delete()
-            throw e
-        }
-        File(dir, name).also { it.delete(); part.renameTo(it) }
+/** A private copy for viewing and sharing, in a folder of its own so the name survives. */
+private suspend fun fetch(ctx: Context, root: String, path: String, name: String): File = withContext(Dispatchers.IO) {
+    var dir: File? = null
+    try {
+        val d = FileCache.fresh(ctx).also { dir = it }
+        val part = File.createTempFile("part-", null, d)
+        part.outputStream().use { Link.files.read(root, path, it) }
+        val out = File(d, name)
+        if (!part.renameTo(out)) throw IOException("rename")
+        out
+    } catch (e: Throwable) {
+        dir?.deleteRecursively()
+        if (e is IOException || e is SecurityException) throw FileLink.Failed("io", "This phone could not keep a copy. Is its storage full?")
+        throw e
     }
 }
 
@@ -187,19 +207,24 @@ private fun FileView(root: String, path: String, name: String) {
     val failed = stringResource(R.string.files_failed)
     val noApp = stringResource(R.string.files_no_app)
 
+    // One fetch at a time: the preview's and a button's are the same copy.
+    val one = remember(root, path) { Mutex() }
+    suspend fun copy(): File = one.withLock {
+        local?.takeIf { it.exists() } ?: fetch(ctx, root, path, name).also { local = it }
+    }
     // A page is fetched by its view, piece by piece as it asks; the rest up front.
     LaunchedEffect(root, path) {
         if (kind == FilePaths.Kind.Page || kind == FilePaths.Kind.Other) return@LaunchedEffect
         try {
-            local = fetch(ctx, root, path, name)
+            copy()
         } catch (e: FileLink.Failed) {
             status = (e.message ?: failed) to StatusTone.Error
         }
     }
-    fun withFile(then: (File) -> Unit) = scope.launch {
+    fun withFile(then: suspend (File) -> Unit) = scope.launch {
         try {
-            val f = local ?: run { status = waiting to StatusTone.Info; fetch(ctx, root, path, name) }
-            local = f
+            if (local == null) status = waiting to StatusTone.Info
+            val f = copy()
             status = null
             then(f)
         } catch (e: FileLink.Failed) {
@@ -215,9 +240,7 @@ private fun FileView(root: String, path: String, name: String) {
             LxButton(stringResource(R.string.files_open_with)) { withFile { if (!FileOut.open(ctx, it)) status = noApp to StatusTone.Warn } }
             LxButton(stringResource(R.string.files_share)) { withFile { if (!FileOut.share(ctx, it)) status = noApp to StatusTone.Warn } }
             LxButton(stringResource(R.string.files_download)) {
-                withFile { f ->
-                    scope.launch { status = if (FileOut.download(ctx, f)) saved to StatusTone.Ok else failed to StatusTone.Error }
-                }
+                withFile { f -> status = if (FileOut.download(ctx, f)) saved to StatusTone.Ok else failed to StatusTone.Error }
             }
         },
     ) {
@@ -234,9 +257,12 @@ private fun FileView(root: String, path: String, name: String) {
 
 @Composable
 private fun TextFile(file: File, markdown: Boolean) {
-    val text = remember(file) { if (file.length() > TEXT_LIMIT) null else runCatching { file.readText() }.getOrNull() }
+    val read by produceState<Result<String>?>(null, file) {
+        value = withContext(Dispatchers.IO) { runCatching { check(file.length() <= TEXT_LIMIT); file.readText() } }
+    }
+    val text = read?.getOrNull()
     if (text == null) {
-        LxStatus(stringResource(R.string.files_no_preview))
+        LxStatus(stringResource(if (read == null) R.string.files_waiting else R.string.files_no_preview))
         return
     }
     SelectionContainer {
@@ -275,60 +301,95 @@ private fun PictureFile(file: File, name: String) {
 }
 
 /**
- * A mockup, live. Its scripts run, so it gets nothing else: every request is
- * answered here (from this folder over the link, or refused), the network is
- * blocked underneath that, a CSP closes sockets, and there is no bridge into
- * the app.
+ * A mockup, live. Its scripts run, so it gets as little as possible: every
+ * request is answered here (its own folder over the link, or refused), the
+ * network is blocked underneath that, a CSP closes sockets, and there is no
+ * bridge into the app. WebRTC is not covered by any of those, which is why the
+ * folder limit matters. It can never raise the fingerprint prompt.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun PageView(root: String, path: String, modifier: Modifier) {
     val ctx = LocalContext.current
-    val url = remember(root, path) {
-        android.net.Uri.Builder().scheme("https").authority(FilePaths.HOST).appendPath(root)
-            .apply { path.split('/').forEach { appendPath(it) } }.build().toString()
+    var attempt by remember(root, path) { mutableStateOf(0) }
+    var ready by remember(root, path, attempt) { mutableStateOf(false) }
+    var error by remember(root, path, attempt) { mutableStateOf<String?>(null) }
+    // The tap that opened the page may ask for the fingerprint; the page may not.
+    LaunchedEffect(root, path, attempt) {
+        try {
+            Link.files.list(root, FilePaths.parent(path))
+            ready = true
+        } catch (e: FileLink.Failed) {
+            error = e.message
+        }
     }
-    val web = remember(url) {
-        WebView(ctx).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            settings.builtInZoomControls = true
-            settings.displayZoomControls = false
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.blockNetworkLoads = true
-            settings.cacheMode = WebSettings.LOAD_NO_CACHE
-            webViewClient = object : WebViewClient() {
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                    val u = request.url
-                    val rel = FilePaths.requested(root, u.scheme, u.host, u.pathSegments) ?: return refusal()
-                    // Called off the UI thread, so it may wait for the link.
-                    return try {
-                        val out = ByteArrayOutputStream()
-                        runBlocking { Link.files.read(root, rel, out, PAGE_LIMIT) }
-                        val mime = FilePaths.mime(rel)
-                        WebResourceResponse(mime, if (mime.startsWith("text/")) "utf-8" else null, 200, "OK", HEADERS, ByteArrayInputStream(out.toByteArray()))
-                    } catch (e: FileLink.Failed) {
-                        Log.w(TAG, "page: ${e.code}")
-                        refusal()
+    Column(modifier) {
+        error?.let {
+            LxStatus(it, StatusTone.Error)
+            LxButton(stringResource(R.string.files_retry)) { attempt++ }
+        }
+        if (!ready) {
+            if (error == null) LxStatus(stringResource(R.string.files_waiting))
+            return@Column
+        }
+        // A new origin every time: nothing a page stored is there for another.
+        val host = remember(root, path, attempt) { "p" + UUID.randomUUID().toString().replace("-", "") + ".invalid" }
+        val web = remember(host) {
+            val url = android.net.Uri.Builder().scheme("https").authority(host).appendPath(root)
+                .apply { path.split('/').forEach { appendPath(it) } }.build().toString()
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.blockNetworkLoads = true
+                settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                        val u = request.url
+                        val rel = FilePaths.requested(path, root, host, u.scheme, u.host, u.pathSegments) ?: return refusal()
+                        // Called off the UI thread, so it may wait for the link.
+                        return try {
+                            val out = ByteArrayOutputStream()
+                            runBlocking { Link.files.read(root, rel, out, PAGE_LIMIT, quiet = true) }
+                            val mime = FilePaths.mime(rel)
+                            WebResourceResponse(mime, if (mime.startsWith("text/")) "utf-8" else null, 200, "OK", HEADERS, ByteArrayInputStream(out.toByteArray()))
+                        } catch (e: FileLink.Failed) {
+                            Log.w(TAG, "page: ${e.code}")
+                            // The page itself did not arrive: say so instead of a blank.
+                            if (request.isForMainFrame) view.post { error = e.message }
+                            refusal()
+                        }
                     }
-                }
 
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-                    request.url.host != FilePaths.HOST
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                        request.url.host != host
+                }
+                loadUrl(url)
             }
-            loadUrl(url)
         }
-    }
-    DisposableEffect(web) {
-        onDispose {
-            web.destroy()
-            WebStorage.getInstance().deleteOrigin("https://${FilePaths.HOST}")
+        // Behind another app its scripts stand still.
+        val owner = LocalLifecycleOwner.current
+        DisposableEffect(web, owner) {
+            val watch = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) web.onPause()
+                if (event == Lifecycle.Event.ON_START) web.onResume()
+            }
+            owner.lifecycle.addObserver(watch)
+            onDispose { owner.lifecycle.removeObserver(watch) }
         }
+        DisposableEffect(web) {
+            onDispose {
+                web.destroy()
+                WebStorage.getInstance().deleteOrigin("https://$host")
+            }
+        }
+        AndroidView({ web }, Modifier.weight(1f).fillMaxWidth())
     }
-    AndroidView({ web }, modifier)
 }
 
 private val HEADERS = mapOf(

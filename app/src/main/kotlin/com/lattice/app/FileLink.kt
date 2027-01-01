@@ -27,12 +27,13 @@ class FileLink(private val send: suspend (Map<String, Any?>) -> Boolean) {
         for (id in all) waiting.remove(id)?.completeExceptionally(Failed("link", "The link to the desk dropped."))
     }
 
-    private suspend fun ask(op: String, vararg more: Pair<String, Any?>): Map<String, Any?> {
+    /** [quiet]: the desk must refuse rather than raise the fingerprint prompt. */
+    private suspend fun ask(op: String, vararg more: Pair<String, Any?>, quiet: Boolean = false): Map<String, Any?> {
         val id = ids.incrementAndGet()
         val reply = CompletableDeferred<Map<String, Any?>>()
         waiting[id] = reply
         try {
-            if (!send(mapOf("t" to "files", "id" to id, "op" to op) + more)) throw Failed("link", "Not linked to the desk.")
+            if (!send(mapOf("t" to "files", "id" to id, "op" to op, "quiet" to quiet) + more)) throw Failed("link", "Not linked to the desk.")
             val m = withTimeoutOrNull(TIMEOUT_MS) { reply.await() } ?: throw Failed("time", "The desk did not answer.")
             if (m["ok"] != true) throw Failed(m["err"] as? String ?: "io", m["msg"] as? String ?: "The desk refused.")
             return m
@@ -50,12 +51,12 @@ class FileLink(private val send: suspend (Map<String, Any?>) -> Boolean) {
     }
 
     /** The whole file into [out], a piece per request. Over [limit] bytes it is refused. */
-    suspend fun read(root: String, path: String, out: OutputStream, limit: Long = MAX_BYTES) {
+    suspend fun read(root: String, path: String, out: OutputStream, limit: Long = MAX_BYTES, quiet: Boolean = false) {
         var offset = 0L
         var size = -1L
         var at = -1L
         while (true) {
-            val m = ask("read", "root" to root, "path" to path, "offset" to offset)
+            val m = ask("read", "root" to root, "path" to path, "offset" to offset, quiet = quiet)
             val total = m["size"] as? Long ?: throw Failed("io", "The desk sent no size.")
             if (total > limit) throw Failed("big", "That file is too large to open here.")
             val changed = m["at"] as? Long ?: 0L
@@ -63,6 +64,8 @@ class FileLink(private val send: suspend (Map<String, Any?>) -> Boolean) {
             size = total
             at = changed
             val data = m["data"] as? ByteArray ?: throw Failed("io", "The desk sent no data.")
+            // What arrives is capped, not only what was announced.
+            if (offset + data.size > total) throw Failed("changed", "The file changed while it was being read. Try again.")
             out.write(data)
             offset += data.size
             if (m["eof"] == true) break
