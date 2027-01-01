@@ -22,6 +22,16 @@ object FilePaths {
         return path.takeIf { if (folder.isEmpty()) it == page else it.startsWith("$folder/") }
     }
 
+    private val MOCKUP = Regex("file:///home/[^/]+/Mockups/([^%?#\\\\]+\\.html)")
+
+    /**
+     * The path below the "Mockups" folder that a chat's `file://` link names, or
+     * null when it is not a mockup page. The desk checks the path again; this
+     * only decides what is drawn as a link.
+     */
+    fun mockup(url: String): String? = MOCKUP.matchEntire(url)?.groupValues?.get(1)
+        ?.takeIf { rel -> rel.split('/').none { it.isEmpty() || it.startsWith(".") } }
+
     private val MIME = mapOf(
         "html" to "text/html", "htm" to "text/html", "css" to "text/css", "js" to "text/javascript",
         "mjs" to "text/javascript", "jsx" to "text/javascript", "json" to "application/json",

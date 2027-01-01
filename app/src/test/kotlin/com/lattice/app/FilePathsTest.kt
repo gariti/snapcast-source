@@ -5,6 +5,24 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FilePathsTest {
+    @Test fun aChatsMockupLinkNamesAPathInTheMockupsFolder() {
+        assertEquals("a-b/index.html", FilePaths.mockup("file:///home/u/Mockups/a-b/index.html"))
+        assertEquals("page.html", FilePaths.mockup("file:///home/u/Mockups/page.html"))
+        for (bad in listOf(
+            "file:///home/u/Notes/a.html", "file:///etc/passwd", "file:///home/u/Mockups/a/x.png",
+            "file:///home/u/Mockups/../.ssh/a.html", "file:///home/u/Mockups/a/%2e%2e/b.html",
+            "file:///home/u/Mockups//a.html", "file:///home/u/Mockups/.hidden/a.html",
+            "file:///home/u/Mockups/a.html?x", "https://x/home/u/Mockups/a.html",
+        )) assertNull(bad, FilePaths.mockup(bad))
+    }
+
+    @Test fun markdownDrawsAMockupLinkAndNoOtherFileLink() {
+        val url = "file:///home/u/Mockups/a/index.html"
+        assertEquals(listOf(Markdown.Span.Link("Round 2", url)), Markdown.inline("[Round 2]($url)"))
+        val other = "[k](file:///home/u/.ssh/id)"
+        assertEquals(listOf(Markdown.Span.Text(other)), Markdown.inline(other))
+    }
+
     private fun ask(vararg s: String, page: String = "a/index.html", scheme: String = "https", host: String = "x.invalid") =
         FilePaths.requested(page, "Mockups", "x.invalid", scheme, host, s.toList())
 

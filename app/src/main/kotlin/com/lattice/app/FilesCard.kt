@@ -83,17 +83,26 @@ private const val PAGE_LIMIT = 16L * 1024 * 1024
 /**
  * The desk's shared folders, read only. Where you are is three saved strings:
  * no root = the folders; a root = a listing; a file = that file. Back goes up
- * one of those and then closes the card.
+ * one of those and then closes the card. [mockup] is a chat's link: that page
+ * at once, and Back returns to the chat.
  */
 @Composable
-fun FilesCard(onPair: () -> Unit) {
+fun FilesCard(onPair: () -> Unit, mockup: String? = null, onMockupTaken: () -> Unit = {}) {
     val can by Link.filesAvailable.collectAsState()
     var root by rememberSaveable { mutableStateOf<String?>(null) }
     var dir by rememberSaveable { mutableStateOf("") }
     var file by rememberSaveable { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
+    var linked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(mockup) {
+        if (mockup == null) return@LaunchedEffect
+        root = "Mockups"; dir = FilePaths.parent(mockup); file = mockup.substringAfterLast('/'); linked = true
+        onMockupTaken()
+    }
+    var reached by remember(root, dir, file) { mutableStateOf(false) }
+    if (can) reached = true
 
-    BackHandler(enabled = file != null || root != null) {
+    BackHandler(enabled = !linked && (file != null || root != null)) {
         when {
             file != null -> file = null
             dir.isNotEmpty() -> dir = FilePaths.parent(dir)
@@ -106,7 +115,7 @@ fun FilesCard(onPair: () -> Unit) {
     val title = f ?: r?.let { if (dir.isEmpty()) it else dir.substringAfterLast('/') } ?: stringResource(R.string.files_title)
     when {
         // An open file stays open across a short drop; the listing does not.
-        !can && f == null -> LxCard(
+        !can && (f == null || !reached) -> LxCard(
             Modifier.fillMaxSize(),
             top = { LxText(stringResource(R.string.files_title), Type.title) },
             bottom = { LxButton(stringResource(R.string.pairing_title), onClick = onPair) },

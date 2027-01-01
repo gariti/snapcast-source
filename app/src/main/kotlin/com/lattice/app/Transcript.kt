@@ -1,5 +1,7 @@
 package com.lattice.app
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -117,6 +119,16 @@ class RowScene(
 /** One transcript row, worded and folded as the desk's card has it ([Convo]). */
 @Composable
 fun TranscriptRow(sc: RowScene, row: Sessions.Row) {
+    // A mockup's path means this desk's folder: another host's chat gets no link to it.
+    val open = LocalOpenMockup.current.takeIf { sc.key.b.isEmpty() }
+    CompositionLocalProvider(LocalOpenMockup provides open) { RowBody(sc, row) }
+}
+
+/** Opens a mockup (its path below the Mockups folder) in the Files card; null = not here. */
+val LocalOpenMockup = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+@Composable
+private fun RowBody(sc: RowScene, row: Sessions.Row) {
     when (row) {
         is Sessions.Row.ToolRun -> ToolRunRow(sc, row)
         is Sessions.Row.One -> {
@@ -203,20 +215,22 @@ private fun BriefRow(sc: RowScene, it: Item) {
     }
 }
 
-/** A page the agent opened on the desk: tap opens it in this phone's browser. */
+/** A page the agent opened on the desk: tap opens a web page in this phone's browser, a mockup in Files. */
 @Composable
 private fun PageLink(it: Item) {
     val lx = LxTheme.current
     val ctx = LocalContext.current
     val url = it.openUrl ?: return
     val web = url.startsWith("http://") || url.startsWith("https://")
+    val openMockup = LocalOpenMockup.current
+    val mockup = FilePaths.mockup(url)?.takeIf { openMockup != null }
     LineRow(
         title = it.openTitle?.ifBlank { null } ?: url, under = url.takeIf { _ -> !it.openTitle.isNullOrBlank() }, color = lx.roles.accent,
-        onClickLabel = stringResource(R.string.open_in_browser),
+        onClickLabel = stringResource(if (mockup != null) R.string.open_here else R.string.open_in_browser),
         onClick = if (web) ({
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
                 .onFailure { e -> Log.w("Transcript", "open page: $e") }
-        }) else null,
+        }) else if (mockup != null) ({ openMockup?.invoke(mockup) }) else null,
     )
 }
 
@@ -275,7 +289,7 @@ private fun MdTable(t: Markdown.Block.Table, each: Modifier) {
 @Composable
 private fun Prose(spans: List<Markdown.Span>, role: com.lattice.app.lx.TypeRole, modifier: Modifier = Modifier) {
     val lx = LxTheme.current
-    val text = annotated(lx, spans)
+    val text = annotated(lx, spans, LocalOpenMockup.current)
     BasicText(
         text, modifier,
         style = TextStyle(
@@ -285,15 +299,21 @@ private fun Prose(spans: List<Markdown.Span>, role: com.lattice.app.lx.TypeRole,
     )
 }
 
-private fun annotated(lx: Lx, spans: List<Markdown.Span>): AnnotatedString = buildAnnotatedString {
+private fun annotated(lx: Lx, spans: List<Markdown.Span>, openMockup: ((String) -> Unit)?): AnnotatedString = buildAnnotatedString {
+    val link = TextLinkStyles(SpanStyle(color = lx.roles.accent, textDecoration = TextDecoration.Underline))
     for (s in spans) when (s) {
         is Markdown.Span.Text -> append(s.text)
         is Markdown.Span.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(s.text) }
         is Markdown.Span.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(s.text) }
         is Markdown.Span.Code -> withStyle(SpanStyle(fontFamily = lx.mono, background = lx.ink(0.08f))) { append(s.text) }
-        is Markdown.Span.Link -> withLink(
-            LinkAnnotation.Url(s.url, TextLinkStyles(SpanStyle(color = lx.roles.accent, textDecoration = TextDecoration.Underline))),
-        ) { append(s.text) }
+        is Markdown.Span.Link -> {
+            val mockup = FilePaths.mockup(s.url)
+            when {
+                mockup == null -> withLink(LinkAnnotation.Url(s.url, link)) { append(s.text) }
+                openMockup != null -> withLink(LinkAnnotation.Clickable("mockup", link) { openMockup(mockup) }) { append(s.text) }
+                else -> append(s.text)
+            }
+        }
     }
 }
 

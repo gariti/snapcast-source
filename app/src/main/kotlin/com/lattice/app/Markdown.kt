@@ -113,7 +113,7 @@ object Markdown {
 
     private val URL = Regex("https?://[^\\s<>()\\[\\]]+[^\\s<>()\\[\\].,;:!?'\"]")
 
-    /** Inline spans: `code`, **bold** (or __bold__), [text](url) and bare http(s) URLs. */
+    /** Inline spans: `code`, **bold** (or __bold__), [text](url) for http(s) and mockup pages, and bare http(s) URLs. */
     fun inline(s: String): List<Span> {
         val out = ArrayList<Span>()
         val text = StringBuilder()
@@ -142,7 +142,7 @@ object Markdown {
                 val paren = if (close > 0) s.indexOf(')', close + 2) else -1
                 if (close > i && paren > close) {
                     val url = s.substring(close + 2, paren).trim()
-                    if (url.startsWith("http://") || url.startsWith("https://")) {
+                    if (url.startsWith("http://") || url.startsWith("https://") || FilePaths.mockup(url) != null) {
                         flush(); out.add(Span.Link(s.substring(i + 1, close), url)); i = paren + 1; continue
                     }
                 }

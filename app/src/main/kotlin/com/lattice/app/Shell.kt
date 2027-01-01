@@ -109,6 +109,7 @@ fun LatticeApp(app: AppState) {
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     var morePage by rememberSaveable { mutableStateOf<MorePage?>(null) }
     var windowId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var mockup by rememberSaveable { mutableStateOf<String?>(null) }
     // Back over a sheet is the first link of the stage's one chain ([BackNav]).
     val closeSheet = { if (sheet == Sheet.Settings && morePage != null) morePage = null else sheet = null }
 
@@ -168,7 +169,7 @@ fun LatticeApp(app: AppState) {
                         Sheet.SendText -> SayCard(ready = ready, focused = desk.focused, onDone = { if (sheet == Sheet.SendText) sheet = null })
                         Sheet.Sound -> EarsCard(app = app, ready = ready)
                         Sheet.Pairing -> PairingCard(app = app, linkedSince = linkedSince)
-                        Sheet.Files -> FilesCard(onPair = { sheet = Sheet.Pairing })
+                        Sheet.Files -> FilesCard(onPair = { sheet = Sheet.Pairing }, mockup = mockup, onMockupTaken = { mockup = null })
                         Sheet.Settings -> MoreCard(app = app, desk = desk, page = morePage, onPage = { morePage = it })
                         Sheet.Window -> WindowCard(
                             desk = desk, id = windowId, enabled = ready,
