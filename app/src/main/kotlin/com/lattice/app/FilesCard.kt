@@ -303,7 +303,7 @@ private fun PictureFile(file: File, name: String) {
 }
 
 /**
- * A mockup, live. Its scripts run, so it gets as little as possible: every
+ * A mockup. Its scripts run only when asked, and even then it gets as little as possible: every
  * request is answered here (its own folder over the link, or refused), the
  * network is blocked underneath that, a CSP closes sockets, and there is no
  * bridge into the app. None of those covers WebRTC, so it is removed before a
@@ -336,6 +336,11 @@ private fun PageView(root: String, path: String, modifier: Modifier) {
         }
         // A new origin every time: nothing a page stored is there for another.
         val host = remember(root, path, attempt) { "p" + UUID.randomUUID().toString().replace("-", "") + ".invalid" }
+        // Off until asked, for this page only: see NO_WEBRTC.
+        var run by remember(root, path) { mutableStateOf(false) }
+        if (!run && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            LxButton(stringResource(R.string.files_run_scripts)) { run = true; attempt++ }
+        }
         val web = remember(host) {
             val url = android.net.Uri.Builder().scheme("https").authority(host).appendPath(root)
                 .apply { path.split('/').forEach { appendPath(it) } }.build().toString()
@@ -343,7 +348,7 @@ private fun PageView(root: String, path: String, modifier: Modifier) {
                 // Scripts only where WebRTC can be taken away first, in every frame.
                 val sealed = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
                 if (sealed) WebViewCompat.addDocumentStartJavaScript(this, NO_WEBRTC, setOf("*"))
-                settings.javaScriptEnabled = sealed
+                settings.javaScriptEnabled = sealed && run
                 settings.domStorageEnabled = true
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
@@ -397,6 +402,10 @@ private fun PageView(root: String, path: String, modifier: Modifier) {
     }
 }
 
+/**
+ * Best effort, not a wall: a script can get a clean copy back from a blank
+ * frame. Hence scripts off by default and the folder limit.
+ */
 private const val NO_WEBRTC = """
     for (const n of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'WebTransport'])
         Object.defineProperty(window, n, { value: undefined, writable: false, configurable: false });

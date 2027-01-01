@@ -663,6 +663,7 @@
     <string name="files_need_pair">Pair this phone again to see your files.</string>
     <string name="files_need_pair_body">Files need this phone\'s own key, over Tailscale. On the desk: Control Panel, Network, Pair a Phone, then scan the code with the camera.</string>
     <string name="files_unavailable">Files are not available on this link.</string>
+    <string name="files_run_scripts">Run scripts</string>
     <string name="files_waiting">Asking the desk…</string>
     <string name="files_empty">Nothing here.</string>
     <string name="files_more">This folder has more than is shown.</string>
