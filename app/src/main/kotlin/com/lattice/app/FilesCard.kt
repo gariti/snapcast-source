@@ -216,7 +216,8 @@ private suspend fun bundled(ctx: Context, root: String, path: String, name: Stri
         return out.toByteArray()
     }
     val folder = FilePaths.parent(path)
-    val page = PageBundle.bundle(String(bytes(path))) { rel ->
+    val html = String(bytes(path))
+    val load: suspend (String) -> ByteArray? = { rel ->
         // A page at the top of a folder gets only itself, as in the preview.
         if (folder.isEmpty()) null else try {
             bytes(FilePaths.join(folder, rel))
@@ -224,6 +225,11 @@ private suspend fun bundled(ctx: Context, root: String, path: String, name: Stri
             if (e.code != "gone") throw e
             null
         }
+    }
+    val page = try {
+        PageBundle.bundle(html, load)
+    } catch (e: PageBundle.TooBig) {
+        throw FileLink.Failed("big", "This page is too big to hand to the browser.")
     }
     try {
         File(FileCache.fresh(ctx), name).apply { writeText(page) }
