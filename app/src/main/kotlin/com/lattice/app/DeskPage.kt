@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.OpenInNew
@@ -167,6 +168,10 @@ fun DeskPage(
                 if (todos.loaded) stringResource(R.string.todo_door_caption, openTodos) else stringResource(R.string.todo_door_caption_none),
                 icon = Icons.Outlined.Checklist,
             ) { onTodo() }
+            LxDoorRow(
+                stringResource(R.string.files_title), stringResource(R.string.files_caption),
+                icon = Icons.Outlined.Folder,
+            ) { onSheet(Sheet.Files, null) }
             LxDoorRow(
                 stringResource(R.string.pairing_title),
                 if (ready) stringResource(R.string.linked_to, host) else stringResource(R.string.not_linked),

@@ -87,7 +87,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /** A card that rises over the pages: the Desk page's doors and a window's verbs. */
-enum class Sheet { Keyboard, SendText, Sound, Pairing, Settings, Window }
+enum class Sheet { Keyboard, SendText, Sound, Pairing, Settings, Window, Files }
 
 /** A page inside Settings. */
 enum class MorePage { Music, Hidden, Link }
@@ -168,6 +168,7 @@ fun LatticeApp(app: AppState) {
                         Sheet.SendText -> SayCard(ready = ready, focused = desk.focused, onDone = { if (sheet == Sheet.SendText) sheet = null })
                         Sheet.Sound -> EarsCard(app = app, ready = ready)
                         Sheet.Pairing -> PairingCard(app = app, linkedSince = linkedSince)
+                        Sheet.Files -> FilesCard(onPair = { sheet = Sheet.Pairing })
                         Sheet.Settings -> MoreCard(app = app, desk = desk, page = morePage, onPage = { morePage = it })
                         Sheet.Window -> WindowCard(
                             desk = desk, id = windowId, enabled = ready,

@@ -100,6 +100,12 @@ object Link {
     fun wholePictures(): Boolean =
         (_client.value?.state?.value as? ControlChannelClient.LinkState.Connected)?.caps?.contains(SessProtocol.CAP_PICTURE) == true
 
+    /** The desk's shared folders (cap `files`). */
+    val files = FileLink { msg -> _client.value?.send(msg) == true }
+    private val _filesAvailable = MutableStateFlow(false)
+    /** The desk offered `files` (only to this phone's own key over the tailnet) and its bridge is up. */
+    val filesAvailable: StateFlow<Boolean> = _filesAvailable.asStateFlow()
+
     private var collector: Job? = null
     private var sessJob: Job? = null
     @Volatile private var termSession: String? = null
@@ -127,6 +133,14 @@ object Link {
     private fun attachSess(client: ControlChannelClient, scope: CoroutineScope) {
         sessJob?.cancel()
         sessJob = scope.launch(Dispatchers.Default) {
+            launch {
+                combine(client.state, client.bridgeUp) { st, up ->
+                    st is ControlChannelClient.LinkState.Connected && st.proto >= 3 && up && FileLink.CAP in st.caps
+                }.distinctUntilChanged().collect { on ->
+                    _filesAvailable.value = on
+                    if (!on) files.onDisconnected()
+                }
+            }
             launch {
                 combine(client.state, client.bridgeUp) { st, up ->
                     st is ControlChannelClient.LinkState.Connected && st.proto >= 2 && up && SessProtocol.CAP in st.caps
@@ -168,6 +182,8 @@ object Link {
         sessJob = null
         _sessAvailable.value = false
         sessions.onDisconnected()
+        _filesAvailable.value = false
+        files.onDisconnected()
         _client.value = null
         _term.value = null
         termSession = null
@@ -178,6 +194,7 @@ object Link {
     private fun dispatch(msg: Map<String, Any?>) {
         when (msg["t"]) {
             "sessr", "sesse" -> sessions.onFrame(msg)
+            "filesr" -> files.onFrame(msg)
             "desk" -> parseDesk(msg)?.let { _desk.value = it }
             // The desk's live theme (THEME-PROTOCOL.md): colours, faces, the kit's ratios.
             "theme" -> com.lattice.app.lx.ThemeStore.onFrame(msg)

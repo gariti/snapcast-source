@@ -657,4 +657,20 @@
     <string name="look_down">Look further down</string>
     <string name="move_picture_up">Move up</string>
     <string name="move_picture_down">Move down</string>
+    <!-- The desk's files (FilesCard) -->
+    <string name="files_title">Files</string>
+    <string name="files_caption">Mockups, notes and pictures on the desk</string>
+    <string name="files_need_pair">Pair this phone again to see your files.</string>
+    <string name="files_need_pair_body">Files need this phone\'s own key, over Tailscale. On the desk: Control Panel, Network, Pair a Phone, then scan the code with the camera.</string>
+    <string name="files_waiting">Asking the desk…</string>
+    <string name="files_empty">Nothing here.</string>
+    <string name="files_more">This folder has more than is shown.</string>
+    <string name="files_retry">Try again</string>
+    <string name="files_open_with">Open with</string>
+    <string name="files_share">Share</string>
+    <string name="files_download">Download</string>
+    <string name="files_saved">Saved to Download/Lattice.</string>
+    <string name="files_failed">That did not work.</string>
+    <string name="files_no_app">No app on this phone can take it.</string>
+    <string name="files_no_preview">No preview for this kind of file. Open it with another app.</string>
 </resources>
