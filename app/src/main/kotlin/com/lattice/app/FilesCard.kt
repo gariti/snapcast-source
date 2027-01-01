@@ -54,6 +54,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.lattice.app.lx.LxButton
 import com.lattice.app.lx.LxCard
 import com.lattice.app.lx.LxEmptyState
@@ -304,8 +306,8 @@ private fun PictureFile(file: File, name: String) {
  * A mockup, live. Its scripts run, so it gets as little as possible: every
  * request is answered here (its own folder over the link, or refused), the
  * network is blocked underneath that, a CSP closes sockets, and there is no
- * bridge into the app. WebRTC is not covered by any of those, which is why the
- * folder limit matters. It can never raise the fingerprint prompt.
+ * bridge into the app. None of those covers WebRTC, so it is removed before a
+ * page's scripts run; the folder limit bounds what anything missed could take. It can never raise the fingerprint prompt.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -338,7 +340,10 @@ private fun PageView(root: String, path: String, modifier: Modifier) {
             val url = android.net.Uri.Builder().scheme("https").authority(host).appendPath(root)
                 .apply { path.split('/').forEach { appendPath(it) } }.build().toString()
             WebView(ctx).apply {
-                settings.javaScriptEnabled = true
+                // Scripts only where WebRTC can be taken away first, in every frame.
+                val sealed = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+                if (sealed) WebViewCompat.addDocumentStartJavaScript(this, NO_WEBRTC, setOf("*"))
+                settings.javaScriptEnabled = sealed
                 settings.domStorageEnabled = true
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
@@ -391,6 +396,11 @@ private fun PageView(root: String, path: String, modifier: Modifier) {
         AndroidView({ web }, Modifier.weight(1f).fillMaxWidth())
     }
 }
+
+private const val NO_WEBRTC = """
+    for (const n of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'WebTransport'])
+        Object.defineProperty(window, n, { value: undefined, writable: false, configurable: false });
+"""
 
 private val HEADERS = mapOf(
     "Content-Security-Policy" to

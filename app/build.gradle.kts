@@ -94,6 +94,8 @@ dependencies {
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.work.runtime.ktx)
 
+    // A script that runs before a mockup's own (FilesCard).
+    implementation("androidx.webkit:webkit:1.12.1")
     testImplementation(libs.junit)
     // org.json is a stub in JVM unit tests; the real one parses the todo API's replies there.
     testImplementation(libs.org.json)
