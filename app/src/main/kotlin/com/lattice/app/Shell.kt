@@ -172,7 +172,7 @@ fun LatticeApp(app: AppState) {
                         Sheet.SendText -> SayCard(ready = ready, focused = desk.focused, onDone = { if (sheet == Sheet.SendText) sheet = null })
                         Sheet.Sound -> EarsCard(app = app, ready = ready)
                         Sheet.Pairing -> PairingCard(app = app, linkedSince = linkedSince)
-                        Sheet.Files -> FilesCard(onPair = { sheet = Sheet.Pairing }, mockup = mockup, onMockupTaken = { mockup = null })
+                        Sheet.Files -> FilesCard(onPair = { sheet = Sheet.Pairing }, mockup = mockup, onMockupTaken = { mockup = null }, onDone = { sheet = null })
                         Sheet.Settings -> MoreCard(app = app, desk = desk, page = morePage, onPage = { morePage = it })
                         Sheet.Window -> WindowCard(
                             desk = desk, id = windowId, enabled = ready,

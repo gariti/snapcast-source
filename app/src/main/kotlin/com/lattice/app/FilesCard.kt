@@ -84,10 +84,10 @@ private const val PAGE_LIMIT = 16L * 1024 * 1024
  * The desk's shared folders, read only. Where you are is three saved strings:
  * no root = the folders; a root = a listing; a file = that file. Back goes up
  * one of those and then closes the card. [mockup] is a chat's link: that page
- * at once, and Back returns to the chat.
+ * goes to the browser at once and the card closes ([onDone]).
  */
 @Composable
-fun FilesCard(onPair: () -> Unit, mockup: String? = null, onMockupTaken: () -> Unit = {}) {
+fun FilesCard(onPair: () -> Unit, mockup: String? = null, onMockupTaken: () -> Unit = {}, onDone: () -> Unit = {}) {
     val can by Link.filesAvailable.collectAsState()
     var root by rememberSaveable { mutableStateOf<String?>(null) }
     var dir by rememberSaveable { mutableStateOf("") }
@@ -128,7 +128,7 @@ fun FilesCard(onPair: () -> Unit, mockup: String? = null, onMockupTaken: () -> U
                 else -> LxEmptyState(headline = stringResource(R.string.files_unavailable), footnote = stringResource(R.string.sess_need_tailnet_body))
             }
         }
-        r != null && f != null -> FileView(r, FilePaths.join(dir, f), f)
+        r != null && f != null -> FileView(r, FilePaths.join(dir, f), f, linked, onDone)
         else -> Listing(
             title, r, dir, attempt,
             onRetry = { attempt++ },
@@ -206,8 +206,34 @@ private suspend fun fetch(ctx: Context, root: String, path: String, name: String
     }
 }
 
+/** The page with its folder's files inside it, as a private copy. */
+private suspend fun bundled(ctx: Context, root: String, path: String, name: String): File = withContext(Dispatchers.IO) {
+    var left = PAGE_LIMIT
+    suspend fun bytes(p: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        Link.files.read(root, p, out, left)
+        left -= out.size()
+        return out.toByteArray()
+    }
+    val folder = FilePaths.parent(path)
+    val page = PageBundle.bundle(String(bytes(path))) { rel ->
+        // A page at the top of a folder gets only itself, as in the preview.
+        if (folder.isEmpty()) null else try {
+            bytes(FilePaths.join(folder, rel))
+        } catch (e: FileLink.Failed) {
+            if (e.code != "gone") throw e
+            null
+        }
+    }
+    try {
+        File(FileCache.fresh(ctx), name).apply { writeText(page) }
+    } catch (e: IOException) {
+        throw FileLink.Failed("io", "This phone could not keep a copy. Is its storage full?")
+    }
+}
+
 @Composable
-private fun FileView(root: String, path: String, name: String) {
+private fun FileView(root: String, path: String, name: String, linked: Boolean, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val kind = FilePaths.kind(name)
@@ -243,11 +269,25 @@ private fun FileView(root: String, path: String, name: String) {
         }
     }
 
+    fun browse() = scope.launch {
+        status = waiting to StatusTone.Info
+        try {
+            if (FileOut.browse(ctx, bundled(ctx, root, path, name))) {
+                status = null
+                if (linked) onDone()
+            } else status = noApp to StatusTone.Warn
+        } catch (e: FileLink.Failed) {
+            status = (e.message ?: failed) to StatusTone.Error
+        }
+    }
+    LaunchedEffect(root, path, linked) { if (linked) browse() }
+
     LxCard(
         Modifier.fillMaxSize(),
         top = { LxText(name, Type.title, maxLines = 1) },
         between = status?.let { s -> { LxStatus(s.first, s.second) } },
         bottom = {
+            if (kind == FilePaths.Kind.Page) LxButton(stringResource(R.string.open_in_browser)) { browse() }
             LxButton(stringResource(R.string.files_open_with)) { withFile { if (!FileOut.open(ctx, it)) status = noApp to StatusTone.Warn } }
             LxButton(stringResource(R.string.files_share)) { withFile { if (!FileOut.share(ctx, it)) status = noApp to StatusTone.Warn } }
             LxButton(stringResource(R.string.files_download)) {
@@ -257,6 +297,7 @@ private fun FileView(root: String, path: String, name: String) {
     ) {
         val f = local
         when {
+            linked -> Unit
             kind == FilePaths.Kind.Page -> PageView(root, path, Modifier.fillMaxSize())
             kind == FilePaths.Kind.Other -> LxStatus(stringResource(R.string.files_no_preview))
             f == null -> if (status == null) LxStatus(waiting)
@@ -441,6 +482,16 @@ private object FileOut {
     fun open(ctx: Context, f: File): Boolean {
         val u = uri(ctx, f)
         return start(ctx, Intent(Intent.ACTION_VIEW).setDataAndType(u, FilePaths.mime(f.name)), u)
+    }
+
+    /** The default browser itself: a chooser would offer viewers that run no scripts. */
+    fun browse(ctx: Context, f: File): Boolean {
+        val u = uri(ctx, f)
+        val web = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
+        val browser = ctx.packageManager.resolveActivity(web, 0)?.activityInfo?.packageName
+        val open = Intent(Intent.ACTION_VIEW).setDataAndType(u, "text/html").setPackage(browser)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { ctx.startActivity(open) }.isSuccess || open(ctx, f)
     }
 
     fun share(ctx: Context, f: File): Boolean {
