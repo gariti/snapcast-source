@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
@@ -636,7 +637,8 @@ class ControlChannelClient(
     suspend fun send(msg: Map<String, Any?>): Boolean {
         val st = _state.value as? LinkState.Connected ?: return false
         if (st.proto < 2) return false
-        return writeMutex.withLock { writeFrameLocked(msg) }
+        // A screen may call this from the UI thread, where a socket write throws and drops the link.
+        return withContext(Dispatchers.IO) { writeMutex.withLock { writeFrameLocked(msg) } }
     }
 
     /**
