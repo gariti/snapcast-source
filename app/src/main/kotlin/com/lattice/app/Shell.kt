@@ -144,11 +144,14 @@ fun LatticeApp(app: AppState) {
             !ready && sheet == null -> LxStage(Modifier.stageInsets()) {
                 LinkLostCard(app = app, since = lostSince, modifier = Modifier.weight(1f), onMore = { sheet = Sheet.Settings; morePage = null })
             }
-            else -> Stage(
-                app = app, ready = ready,
-                sheetOpen = sheet != null, onCloseSheet = closeSheet,
-                onSheet = { s, w -> sheet = s; windowId = w; if (s != Sheet.Settings) morePage = null },
-            )
+            // A chat's mockup link opens that page in the Files card, over the chat.
+            else -> CompositionLocalProvider(LocalOpenMockup provides { rel -> mockup = rel; sheet = Sheet.Files }) {
+                Stage(
+                    app = app, ready = ready,
+                    sheetOpen = sheet != null, onCloseSheet = closeSheet,
+                    onSheet = { s, w -> sheet = s; windowId = w; if (s != Sheet.Settings) morePage = null },
+                )
+            }
         }
 
         // The card a door opens, over the pages; rendered for the LAST sheet so the hide animates a full card.
