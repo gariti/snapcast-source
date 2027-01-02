@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Link
@@ -90,6 +91,7 @@ fun symbol(name: String?): ImageVector? = when (name) {
     "stop" -> Icons.Outlined.Stop
     "graphic_eq" -> Icons.Outlined.GraphicEq
     "add_photo_alternate" -> Icons.Outlined.AddPhotoAlternate
+    "attach_file" -> Icons.Outlined.AttachFile
     "add" -> Icons.Outlined.Add
     "keyboard" -> Icons.Outlined.Keyboard
     "text_fields" -> Icons.Outlined.TextFields

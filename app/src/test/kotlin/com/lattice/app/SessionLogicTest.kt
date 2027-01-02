@@ -50,6 +50,7 @@ class SessionLogicTest {
         assertEquals(listOf(null, "graphic_eq" to "End conversation"), icons(conv))
         assertTrue(conv.rightLive)
         assertEquals("add_photo_alternate" to "Add a picture", SessionLogic.Btn.AddPicture.let { it.icon to it.description })
+        assertEquals("attach_file" to "Attach a picture or file", SessionLogic.Btn.Attach.let { it.icon to it.description })
     }
 
     @Test fun theListBandStartsWithTheArrow() {

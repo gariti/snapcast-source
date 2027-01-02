@@ -794,6 +794,8 @@ class ControlChannelClient(
             "sess",
             // A session's pictures whole, not only previews (Pictures).
             "sess-pic",
+            // A file of any type with a message, in pieces (FileSend).
+            "sess-file",
             // The desk's shared folders, read only: files out, filesr in (FileLink).
             "files",
             // The desk's live theme: theme in (lx/ThemeStore). Nothing goes out.

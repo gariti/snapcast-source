@@ -15,6 +15,10 @@ object SessProtocol {
     const val CAP = "sess"
     /** The desk answers `picture`: a session's picture whole, in pieces. Without it only previews exist. */
     const val CAP_PICTURE = "sess-pic"
+    /** The desk answers `file`: a file of any type for a message, in pieces. Without it only pictures go. */
+    const val CAP_FILE = "sess-file"
+    /** Largest file the desk takes. */
+    const val FILE_MAX = 40L * 1024 * 1024
 
     /** Largest `data` a `put` may carry. */
     const val PUT_MAX = 196_608
@@ -190,8 +194,11 @@ object SessProtocol {
     fun more(id: Long, k: Key, before: Long, limit: Int? = null) =
         on(id, "more", k, "before" to before, "limit" to limit?.toLong())
     fun detach(id: Long, k: Key) = on(id, "detach", k)
-    fun prompt(id: Long, k: Key, text: String, images: List<String> = emptyList()) =
-        on(id, "prompt", k, "text" to text, "images" to images.takeIf { it.isNotEmpty() })
+    fun prompt(id: Long, k: Key, text: String, images: List<String> = emptyList(), files: List<String> = emptyList()) =
+        on(id, "prompt", k, "text" to text, "images" to images.takeIf { it.isNotEmpty() }, "files" to files.takeIf { it.isNotEmpty() })
+    /** One piece of a file: the first has no [ref], the others the one it got. */
+    fun file(id: Long, k: Key, ref: String?, name: String, size: Long, offset: Long, data: ByteArray) =
+        on(id, "file", k, "ref" to ref, "name" to name, "size" to size, "offset" to offset, "data" to data)
     fun put(id: Long, k: Key, name: String, mime: String, data: ByteArray) =
         on(id, "put", k, "name" to name, "mime" to mime, "data" to data)
     fun answer(id: Long, k: Key, request: String, option: String) =

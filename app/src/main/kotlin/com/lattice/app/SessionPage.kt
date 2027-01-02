@@ -195,12 +195,36 @@ fun SessionPage(
             }
         }
     }
+    // A file of any type, whole (FileSend). Only to a session on the desk itself: the message names where the file is.
+    var files by remember(key) { mutableStateOf(listOf<Pair<String, String>>()) }
+    var sent by remember { mutableIntStateOf(0) }
+    var filing by remember { mutableStateOf(false) }
+    var attachMenu by remember { mutableStateOf(false) }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        filing = true; sent = 0
+        scope.launch {
+            try {
+                val (name, size) = withContext(Dispatchers.IO) { named(ctx, uri) }
+                when (val o = FileSend.send(store, key, name, size, { ctx.contentResolver.openInputStream(uri) }) { sent = it }) {
+                    is FileSend.Out.Sent -> files = files + (o.ref to name)
+                    is FileSend.Out.Failed -> say(o.reply)
+                    FileSend.Out.Empty -> status = ctx.getString(R.string.file_empty) to StatusTone.Error
+                    FileSend.Out.Big -> status = ctx.getString(R.string.file_big) to StatusTone.Error
+                    FileSend.Out.Unreadable -> status = ctx.getString(R.string.file_failed) to StatusTone.Error
+                }
+            } finally { filing = false }
+        }
+    }
     fun send() {
+        // What is still on its way would be left out of the message.
+        if (putting || filing) return
         val v = text.trim()
-        if (v.isEmpty() && pictures.isEmpty()) return
+        if (v.isEmpty() && pictures.isEmpty() && files.isEmpty()) return
         val imgs = pictures
-        store.prompt(key, v, imgs) { r -> say(r); if (!r.ok) setText(v) }
-        setText(""); pictures = emptyList()
+        val fs = files
+        store.prompt(key, v, imgs, fs.map { it.first }) { r -> say(r); if (!r.ok) { setText(v); files = fs } }
+        setText(""); pictures = emptyList(); files = emptyList()
     }
 
     // ── what needs you ──────────────────────────────────────────────────
@@ -295,6 +319,12 @@ fun SessionPage(
                 helper != null -> LxBtns { LxButton(stringResource(R.string.back_to_conversation), ButtonKind.Primary) { leaveHelper() } }
                 conversing -> ConvStrip(convState, hfAvailable, convActive, onEnd = { endConv() })
                 else -> {
+                    files.forEach { f ->
+                        val drop = stringResource(R.string.remove_attachment, f.second)
+                        Box(Modifier.padding(bottom = lx.u(0.4f)).semantics { contentDescription = drop }) {
+                            LxChip(FileSend.shortName(f.second) + " ×", on = true) { files = files - f }
+                        }
+                    }
                     if (pictures.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(lx.u(0.4f)), modifier = Modifier.padding(bottom = lx.u(0.4f))) {
                         pictures.forEachIndexed { i, ref ->
                             LxChip(stringResource(R.string.picture_n, i + 1) + " ×", on = true) { pictures = pictures - ref }
@@ -303,13 +333,16 @@ fun SessionPage(
                     PromptField(
                         text, ::setText, stringResource(R.string.prompt_hint, title),
                         leading = {
-                            SmallIcon("add_photo_alternate", Btn.AddPicture.description) {
-                                if (!putting) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            val b = if (key.b.isEmpty() && Link.takesFiles()) Btn.Attach else Btn.AddPicture
+                            SmallIcon(b.icon!!, b.description) {
+                                if (putting || filing) return@SmallIcon
+                                if (b == Btn.Attach) attachMenu = true
+                                else pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             }
                         },
                     )
-                    val band = SessionLogic.band(text.isBlank() && pictures.isEmpty(), state, voice, dictLive)
-                    BandRow(if (dictLive) stringResource(R.string.hearing_you) else if (putting) stringResource(R.string.sending_picture) else null) {
+                    val band = SessionLogic.band(text.isBlank() && pictures.isEmpty() && files.isEmpty(), state, voice, dictLive)
+                    BandRow(if (dictLive) stringResource(R.string.hearing_you) else if (putting) stringResource(R.string.sending_picture) else if (filing) stringResource(R.string.sending_file, sent) else null) {
                         band.left?.let { b -> BandBtn(b, false, false, dict) { act(b) { a -> when (a) {
                             Btn.Stop -> store.interrupt(key) { say(it) }
                             Btn.Converse -> startConv()
@@ -364,6 +397,16 @@ fun SessionPage(
             MenuItem(stringResource(R.string.end_session), stringResource(R.string.end_caption), danger = true) { asking = true },
         ),
         onDismiss = { menu = false },
+    )
+    LxMenu(
+        shown = attachMenu, title = stringResource(R.string.attach),
+        items = listOf(
+            MenuItem(stringResource(R.string.attach_picture), stringResource(R.string.attach_picture_caption)) {
+                pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            MenuItem(stringResource(R.string.attach_file), stringResource(R.string.attach_file_caption)) { pickFile.launch(arrayOf("*/*")) },
+        ),
+        onDismiss = { attachMenu = false },
     )
     LxMenu(
         shown = modelMenu, title = stringResource(R.string.menu_model),
@@ -676,6 +719,17 @@ private fun FormPanel(key: Key, request: String, item: Item, say: (SessProtocol.
             }
         }
     }
+}
+
+/** A picked file's own name, and its size when the phone knows it. */
+private fun named(ctx: android.content.Context, uri: Uri): Pair<String, Long?> {
+    val cols = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE)
+    val got = runCatching {
+        ctx.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) null else c.getString(0) to (if (c.isNull(1)) null else c.getLong(1))
+        }
+    }.getOrNull()
+    return (got?.first?.ifBlank { null } ?: "file") to got?.second
 }
 
 /** A picked picture, as JPEG no bigger than the relay takes (196608 bytes): longest edge ≤ 1280, then quality and size stepped down. */

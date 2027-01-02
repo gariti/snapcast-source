@@ -414,8 +414,8 @@ class Sessions(
         }
     }
 
-    fun prompt(k: Key, text: String, images: List<String> = emptyList(), cb: (Reply) -> Unit = {}) =
-        call({ SessProtocol.prompt(it, k, text, images) }, cb)
+    fun prompt(k: Key, text: String, images: List<String> = emptyList(), files: List<String> = emptyList(), cb: (Reply) -> Unit = {}) =
+        call({ SessProtocol.prompt(it, k, text, images, files) }, cb)
 
     /** Upload a picture for a later [prompt]; the reply's `ref` goes in `images`. Over [SessProtocol.PUT_MAX] fails at once with [Err.Big]. */
     fun put(k: Key, name: String, mime: String, data: ByteArray, cb: (Reply, String?) -> Unit) {
@@ -454,6 +454,12 @@ class Sessions(
     /** One piece of an original picture ([SessProtocol.CAP_PICTURE]). */
     fun picture(k: Key, seq: Long, index: Int, offset: Long, cb: (Reply, SessProtocol.PictureReply?) -> Unit) =
         call({ SessProtocol.picture(it, k, seq, index, offset) }) { r -> cb(r, if (r.ok) SessProtocol.parsePicture(r.raw) else null) }
+
+    /** One piece of a file for a later [prompt]: the reply's `ref` goes in `files` once `got` is all of it. */
+    fun file(k: Key, ref: String?, name: String, size: Long, offset: Long, data: ByteArray, cb: (Reply, String?, Long) -> Unit) =
+        call({ SessProtocol.file(it, k, ref, name, size, offset, data) }) { r ->
+            cb(r, if (r.ok) SessProtocol.parsePut(r.raw) else null, (r.raw["got"] as? Long) ?: 0L)
+        }
 
     // ---- drafts ---------------------------------------------------------------
 

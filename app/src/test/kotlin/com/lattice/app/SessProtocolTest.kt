@@ -27,6 +27,7 @@ class SessProtocolTest {
         assertEquals(base(5, "detach"), SessProtocol.detach(5, k))
         assertEquals(base(6, "prompt") + ("text" to "hi"), SessProtocol.prompt(6, k, "hi"))
         assertEquals(base(6, "prompt") + mapOf("text" to "hi", "images" to listOf("r1", "r2")), SessProtocol.prompt(6, k, "hi", listOf("r1", "r2")))
+        assertEquals(base(6, "prompt") + mapOf("text" to "", "files" to listOf("f1")), SessProtocol.prompt(6, k, "", files = listOf("f1")))
         val put = SessProtocol.put(7, k, "a.png", "image/png", byteArrayOf(1, 2))
         assertEquals(base(7, "put") + mapOf("name" to "a.png", "mime" to "image/png"), put - "data")
         assertArrayEquals(byteArrayOf(1, 2), put["data"] as ByteArray)

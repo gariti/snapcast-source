@@ -100,6 +100,10 @@ object Link {
     fun wholePictures(): Boolean =
         (_client.value?.state?.value as? ControlChannelClient.LinkState.Connected)?.caps?.contains(SessProtocol.CAP_PICTURE) == true
 
+    /** The desk takes files of any type with a message (cap `sess-file`), not only pictures. */
+    fun takesFiles(): Boolean =
+        (_client.value?.state?.value as? ControlChannelClient.LinkState.Connected)?.caps?.contains(SessProtocol.CAP_FILE) == true
+
     /** The desk's shared folders (cap `files`). */
     val files = FileLink { msg -> _client.value?.send(msg) == true }
     private val _filesAvailable = MutableStateFlow(false)

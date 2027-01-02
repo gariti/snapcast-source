@@ -53,6 +53,8 @@ object SessionLogic {
         /** The list's field: start a new session with what is typed. */
         Start("arrow_upward", "Start session"),
         AddPicture("add_photo_alternate", "Add a picture"),
+        /** The desk takes any file here: a small menu, picture or file. */
+        Attach("attach_file", "Attach a picture or file"),
     }
 
     /** [right] is the lower-right (confirming) button; [left] sits to its left. Lower left holds nothing. */
